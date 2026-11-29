@@ -1,0 +1,279 @@
+//! Perdew, Burke & Ernzerhof GGA correlation functional (XC_GGA_C_PBE, ID = 130)
+//!
+//! References:
+//! - J. P. Perdew, K. Burke, and M. Ernzerhof, Phys. Rev. Lett. 77, 3865 (1996)
+
+use std::f64::consts::PI;
+
+use crate::constants::{MIN_DENSITY, MIN_GRADIENT};
+use crate::lda::Pw92Correlation;
+use crate::traits::{Functional, GgaFunctional, LdaFunctional};
+use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
+
+pub static PBE_C_INFO: FunctionalInfo = FunctionalInfo {
+    id: 130,
+    codename: "XC_GGA_C_PBE",
+    name: "Perdew, Burke & Ernzerhof correlation",
+    family: Family::Gga,
+    kind: Kind::Correlation,
+    flags: DerivativeFlags {
+        exc: true,
+        vxc: true,
+        fxc: false,
+        kxc: false,
+        lxc: false,
+    },
+    references: &["J. P. Perdew, K. Burke, and M. Ernzerhof, Phys. Rev. Lett. 77, 3865 (1996)"],
+    doi: &["10.1103/PhysRevLett.77.3865"],
+};
+
+#[derive(Debug, Clone)]
+pub struct PbeCorrelation {
+    spin: Spin,
+    beta: f64,
+    gamma: f64,
+    pw92: Pw92Correlation,
+}
+
+impl PbeCorrelation {
+    /// Standard PBE correlation parameters ($\beta = 0.06672455060314922, \gamma = (1-\ln 2)/\pi^2$)
+    pub fn new(spin: Spin) -> Self {
+        let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
+        Self {
+            spin,
+            beta: 0.06672455060314922,
+            gamma,
+            pw92: Pw92Correlation::new(spin),
+        }
+    }
+
+    /// Custom parameters (e.g. PBEsol correlation with $\beta = 0.046$)
+    pub fn with_params(spin: Spin, beta: f64) -> Self {
+        let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
+        Self {
+            spin,
+            beta,
+            gamma,
+            pw92: Pw92Correlation::new(spin),
+        }
+    }
+
+    #[inline(always)]
+    fn eval_point(&self, rho: f64, zeta: f64, sigma: f64, ec_lda: f64, vrho_lda_a: f64, vrho_lda_b: f64) -> (f64, f64, f64, f64) {
+        if rho <= MIN_DENSITY {
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+
+        let z = zeta.clamp(-0.999999999999, 0.999999999999);
+        let opz = (1.0 + z).max(0.0);
+        let omz = (1.0 - z).max(0.0);
+
+        let phi = 0.5 * (opz.powf(2.0 / 3.0) + omz.powf(2.0 / 3.0));
+        let phi3 = phi * phi * phi;
+
+        // dphi / dzeta
+        let dphi_dz = (1.0 / 3.0) * (opz.powf(-1.0 / 3.0) - omz.powf(-1.0 / 3.0));
+
+        // ks = sqrt(4 * k_F / pi) = sqrt(4 * (3*pi^2*rho)^(1/3) / pi)
+        let kf = (3.0 * PI * PI * rho).cbrt();
+        let ks2 = 4.0 * kf / PI;
+
+        // t^2 = sigma / (4 * phi^2 * ks^2 * rho^2)
+        let denom_t2 = 4.0 * phi * phi * ks2 * rho * rho;
+        let t2 = if sigma > MIN_GRADIENT {
+            sigma / denom_t2
+        } else {
+            0.0
+        };
+
+        // A = (beta / gamma) / [exp(-ec_lda / (gamma * phi^3)) - 1]
+        let u = -ec_lda / (self.gamma * phi3);
+        let exp_u_m1 = (u.exp() - 1.0).max(1.0e-14);
+        let a = (self.beta / self.gamma) / exp_u_m1;
+
+        // G(t^2, A) = (1 + A*t^2) / (1 + A*t^2 + A^2 * t^4)
+        let at2 = a * t2;
+        let num_g = 1.0 + at2;
+        let den_g = 1.0 + at2 + at2 * at2;
+        let g = num_g / den_g;
+
+        // w = (beta / gamma) * t^2 * G
+        let w = (self.beta / self.gamma) * t2 * g;
+
+        // H = gamma * phi^3 * ln(1 + w)
+        let h = self.gamma * phi3 * (1.0 + w).ln();
+        let zk = ec_lda + h;
+
+        // === Derivatives ===
+        // dw / dt2 = (beta / gamma) * (1 + 2*A*t^2) / den_g^2
+        let dw_dt2 = (self.beta / self.gamma) * (1.0 + 2.0 * at2) / (den_g * den_g);
+        let dh_dw = self.gamma * phi3 / (1.0 + w);
+        let dh_dt2 = dh_dw * dw_dt2;
+
+        // dt2 / dsigma = 1 / denom_t2
+        let dt2_dsigma = 1.0 / denom_t2;
+        let vsigma = rho * dh_dt2 * dt2_dsigma;
+
+        // dG / dA = - A * t^4 * (2 + A*t^2) / den_g^2
+        let dg_da = -a * t2 * t2 * (2.0 + at2) / (den_g * den_g);
+        let dw_da = (self.beta / self.gamma) * t2 * dg_da;
+        let dh_da = dh_dw * dw_da;
+
+        // dA / d(ec_lda) = (A + gamma/beta * A^2) / (gamma * phi^3)
+        let da_dec = a * (1.0 + (self.gamma / self.beta) * a) / (self.gamma * phi3);
+
+        // dA / dphi = da_dec * (-3 * ec_lda / phi)
+        let da_dphi = da_dec * (-3.0 * ec_lda / phi);
+
+        // dt2 / drho = -7/3 * t2 / rho
+        let dt2_drho = -(7.0 / 3.0) * t2 / rho;
+
+        // dt2 / dphi = -2 * t2 / phi
+        let dt2_dphi = -2.0 * t2 / phi;
+
+        // dH / drho (through t2 and ec_lda)
+        // d(ec_lda)/drho_a = (vrho_lda_a - ec_lda) / rho
+        // d(ec_lda)/drho_b = (vrho_lda_b - ec_lda) / rho
+        let dec_drho_a = (vrho_lda_a - ec_lda) / rho;
+        let dec_drho_b = (vrho_lda_b - ec_lda) / rho;
+
+        let dh_dt2_part = dh_dt2 * dt2_drho;
+        let dh_dec_part = dh_da * da_dec;
+
+        // dH / dzeta (through phi)
+        let dh_dphi = 3.0 * self.gamma * phi * phi * (1.0 + w).ln() + dh_dt2 * dt2_dphi + dh_da * da_dphi;
+        let dh_dzeta = dh_dphi * dphi_dz;
+
+        // Chain rule for rho_a and rho_b:
+        // d(rho*H)/drho_a = H + rho * [dH/drho * drho/drho_a + dH/dzeta * dzeta/drho_a]
+        // dzeta/drho_a = (1 - zeta) / rho
+        // dzeta/drho_b = (-1 - zeta) / rho
+        let vrho_a = vrho_lda_a + h + rho * (dh_dt2_part + dh_dec_part * dec_drho_a) + (1.0 - z) * dh_dzeta;
+        let vrho_b = vrho_lda_b + h + rho * (dh_dt2_part + dh_dec_part * dec_drho_b) - (1.0 + z) * dh_dzeta;
+
+        (zk, vrho_a, vrho_b, vsigma)
+    }
+}
+
+impl Functional for PbeCorrelation {
+    #[inline(always)]
+    fn info(&self) -> &FunctionalInfo {
+        &PBE_C_INFO
+    }
+
+    #[inline(always)]
+    fn spin(&self) -> Spin {
+        self.spin
+    }
+}
+
+impl GgaFunctional for PbeCorrelation {
+    fn eval_exc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: &mut [f64]) {
+        let mut ec_lda = vec![0.0; np];
+        self.pw92.eval_exc(np, rho, &mut ec_lda);
+
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let r = rho[i];
+                    let s = sigma[i];
+                    let (z, _, _, _) = self.eval_point(r, 0.0, s, ec_lda[i], 0.0, 0.0);
+                    zk[i] = z;
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    let rtot = ra + rb;
+                    let zeta = (ra - rb) / rtot.max(MIN_DENSITY);
+                    let stot = sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2];
+
+                    let (z, _, _, _) = self.eval_point(rtot, zeta, stot, ec_lda[i], 0.0, 0.0);
+                    zk[i] = z;
+                }
+            }
+        }
+    }
+
+    fn eval_exc_vxc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        mut zk: Option<&mut [f64]>,
+        mut vrho: Option<&mut [f64]>,
+        mut vsigma: Option<&mut [f64]>,
+    ) {
+        let mut ec_lda = vec![0.0; np];
+        let mut vrho_lda = vec![0.0; np * self.spin.channels()];
+        self.pw92.eval_exc_vxc(np, rho, Some(&mut ec_lda), Some(&mut vrho_lda));
+
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let r = rho[i];
+                    let s = sigma[i];
+                    let (z, vr, _, vs) = self.eval_point(r, 0.0, s, ec_lda[i], vrho_lda[i], vrho_lda[i]);
+
+                    if let Some(ref mut z_out) = zk {
+                        z_out[i] = z;
+                    }
+                    if let Some(ref mut vr_out) = vrho {
+                        vr_out[i] = vr;
+                    }
+                    if let Some(ref mut vs_out) = vsigma {
+                        vs_out[i] = vs;
+                    }
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    let rtot = ra + rb;
+                    let zeta = (ra - rb) / rtot.max(MIN_DENSITY);
+                    let stot = sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2];
+
+                    let (z, vra, vrb, vs) = self.eval_point(
+                        rtot,
+                        zeta,
+                        stot,
+                        ec_lda[i],
+                        vrho_lda[2 * i],
+                        vrho_lda[2 * i + 1],
+                    );
+
+                    if let Some(ref mut z_out) = zk {
+                        z_out[i] = z;
+                    }
+                    if let Some(ref mut vr_out) = vrho {
+                        vr_out[2 * i] = vra;
+                        vr_out[2 * i + 1] = vrb;
+                    }
+                    if let Some(ref mut vs_out) = vsigma {
+                        // For correlation, total gradient |grad rho|^2 = sigma_aa + 2*sigma_ab + sigma_bb
+                        // d(e_c)/d(sigma_aa) = vs
+                        // d(e_c)/d(sigma_ab) = 2*vs
+                        // d(e_c)/d(sigma_bb) = vs
+                        vs_out[3 * i] = vs;
+                        vs_out[3 * i + 1] = 2.0 * vs;
+                        vs_out[3 * i + 2] = vs;
+                    }
+                }
+            }
+        }
+    }
+
+    fn eval_fxc(
+        &self,
+        _np: usize,
+        _rho: &[f64],
+        _sigma: &[f64],
+        _v2rho2: Option<&mut [f64]>,
+        _v2rhosigma: Option<&mut [f64]>,
+        _v2sigma2: Option<&mut [f64]>,
+    ) {
+        unimplemented!("PBE correlation fxc not yet implemented");
+    }
+}

@@ -29,7 +29,7 @@ pub mod prelude {
     pub use crate::gga::*;
     pub use crate::lda::*;
     pub use crate::registry::{create_functional, get_info, ids, FunctionalInstance};
-    pub use crate::traits::{Functional, GgaFunctional, LdaFunctional};
+    pub use crate::traits::{Functional, GgaFunctional, LdaFunctional, MggaFunctional};
     pub use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
 }
 

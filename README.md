@@ -23,7 +23,10 @@
 |---|---|---|---|---|---|
 | 1 | `XC_LDA_X` (Slater) | LDA | Intercambio | $\epsilon, v_\rho, v_{2\rho2}$ | Dirac (1930), Slater (1951) |
 | 12 | `XC_LDA_C_PW` (PW92) | LDA | Correlación | $\epsilon, v_\rho$ | Perdew & Wang (1992) |
-| 101 | `XC_GGA_X_PBE` (PBE) | GGA | Intercambio | $\epsilon, v_\rho, v_\sigma$ | Perdew, Burke & Ernzerhof (1996) |
+| 101 | `XC_GGA_X_PBE` (PBE Exchange) | GGA | Intercambio | $\epsilon, v_\rho, v_\sigma$ | Perdew, Burke & Ernzerhof (1996) |
+| 106 | `XC_GGA_X_B88` (Becke 88) | GGA | Intercambio | $\epsilon, v_\rho, v_\sigma$ | Becke (1988) |
+| 130 | `XC_GGA_C_PBE` (PBE Correlation) | GGA | Correlación | $\epsilon, v_\rho, v_\sigma$ | Perdew, Burke & Ernzerhof (1996) |
+| 131 | `XC_GGA_C_LYP` (LYP Correlation) | GGA | Correlación | $\epsilon, v_\rho, v_\sigma$ | Lee, Yang & Parr (1988) |
 
 ## Uso rápido
 

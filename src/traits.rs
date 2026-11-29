@@ -77,3 +77,38 @@ pub trait GgaFunctional: Functional {
         v2sigma2: Option<&mut [f64]>,
     );
 }
+
+/// Meta-Generalized Gradient Approximation (meta-GGA) functional evaluation trait
+pub trait MggaFunctional: Functional {
+    /// Evaluates energy density $\epsilon$ (`zk`).
+    ///
+    /// - `rho`: density values (`np` for Unpol, `2*np` for Pol).
+    /// - `sigma`: gradient squared $\nabla\rho\cdot\nabla\rho$ (`np` for Unpol, `3*np` for Pol).
+    /// - `lapl`: Laplacian $\nabla^2\rho$ (`np` for Unpol, `2*np` for Pol, or empty slice if functional does not require it).
+    /// - `tau`: kinetic energy density $\tau$ (`np` for Unpol, `2*np` for Pol).
+    /// - `zk`: output slice of length `np`.
+    fn eval_exc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        lapl: Option<&[f64]>,
+        tau: &[f64],
+        zk: &mut [f64],
+    );
+
+    /// Evaluates energy density $\epsilon$ and 1st derivatives $v_\rho, v_\sigma, v_{\text{lapl}}, v_\tau$.
+    fn eval_exc_vxc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        lapl: Option<&[f64]>,
+        tau: &[f64],
+        zk: Option<&mut [f64]>,
+        vrho: Option<&mut [f64]>,
+        vsigma: Option<&mut [f64]>,
+        vlapl: Option<&mut [f64]>,
+        vtau: Option<&mut [f64]>,
+    );
+}
