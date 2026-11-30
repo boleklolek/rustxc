@@ -4,7 +4,7 @@
 //! - J. Heyd, G. E. Scuseria, and M. Ernzerhof, J. Chem. Phys. 118, 8207 (2003)
 //! - J. Heyd, G. E. Scuseria, and M. Ernzerhof, J. Chem. Phys. 124, 219906 (2006)
 
-use crate::gga::{PbeCorrelation, PbeExchange};
+use crate::gga::{PbeCorrelation, WpbehExchange};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
 
@@ -33,29 +33,29 @@ pub struct Hse06Hybrid {
     spin: Spin,
     exact_exchange: f64,
     omega: f64,
-    pbe_x: PbeExchange,
+    wpbeh_full: WpbehExchange,
+    wpbeh_sr: WpbehExchange,
     pbe_c: PbeCorrelation,
 }
 
 impl Hse06Hybrid {
     /// Creates standard HSE06 ($a_x = 0.25, \omega = 0.11$)
     pub fn new(spin: Spin) -> Self {
-        Self {
-            spin,
-            exact_exchange: 0.25,
-            omega: 0.11,
-            pbe_x: PbeExchange::new(spin),
-            pbe_c: PbeCorrelation::new(spin),
-        }
+        Self::with_params(spin, 0.25, 0.11)
     }
 
-    /// Creates HSE03 ($a_x = 0.25, \omega = 0.15$)
+    /// Creates HSE03 ($a_x = 0.25, \omega = 0.10606601717798213$)
     pub fn new_hse03(spin: Spin) -> Self {
+        Self::with_params(spin, 0.25, 0.10606601717798213)
+    }
+
+    pub fn with_params(spin: Spin, exact_exchange: f64, omega: f64) -> Self {
         Self {
             spin,
-            exact_exchange: 0.25,
-            omega: 0.15,
-            pbe_x: PbeExchange::new(spin),
+            exact_exchange,
+            omega,
+            wpbeh_full: WpbehExchange::with_omega(spin, 0.0),
+            wpbeh_sr: WpbehExchange::with_omega(spin, omega),
             pbe_c: PbeCorrelation::new(spin),
         }
     }
@@ -85,15 +85,17 @@ impl Functional for Hse06Hybrid {
 
 impl GgaFunctional for Hse06Hybrid {
     fn eval_exc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: &mut [f64]) {
-        let mut zk_x = vec![0.0; np];
+        let mut zk_full = vec![0.0; np];
+        let mut zk_sr = vec![0.0; np];
         let mut zk_c = vec![0.0; np];
 
-        self.pbe_x.eval_exc(np, rho, sigma, &mut zk_x);
+        self.wpbeh_full.eval_exc(np, rho, sigma, &mut zk_full);
+        self.wpbeh_sr.eval_exc(np, rho, sigma, &mut zk_sr);
         self.pbe_c.eval_exc(np, rho, sigma, &mut zk_c);
 
-        let dft_x_factor = 1.0 - self.exact_exchange;
+        let beta = self.exact_exchange;
         for i in 0..np {
-            zk[i] = dft_x_factor * zk_x[i] + zk_c[i];
+            zk[i] = zk_full[i] - beta * zk_sr[i] + zk_c[i];
         }
     }
 
@@ -102,29 +104,39 @@ impl GgaFunctional for Hse06Hybrid {
         np: usize,
         rho: &[f64],
         sigma: &[f64],
-        mut zk: Option<&mut [f64]>,
-        mut vrho: Option<&mut [f64]>,
-        mut vsigma: Option<&mut [f64]>,
+        zk: Option<&mut [f64]>,
+        vrho: Option<&mut [f64]>,
+        vsigma: Option<&mut [f64]>,
     ) {
-        let rho_dim = np * self.spin.channels();
-        let sigma_dim = np * self.spin.sigma_channels();
+        let mut zk_full = zk.is_some().then(|| vec![0.0; np]);
+        let mut vrho_full = vrho.as_ref().map(|vr| vec![0.0; vr.len()]);
+        let mut vsigma_full = vsigma.as_ref().map(|vs| vec![0.0; vs.len()]);
 
-        let mut zk_x = zk.as_ref().map(|_| vec![0.0; np]);
-        let mut vrho_x = vrho.as_ref().map(|_| vec![0.0; rho_dim]);
-        let mut vsigma_x = vsigma.as_ref().map(|_| vec![0.0; sigma_dim]);
-
-        let mut zk_c = zk.as_ref().map(|_| vec![0.0; np]);
-        let mut vrho_c = vrho.as_ref().map(|_| vec![0.0; rho_dim]);
-        let mut vsigma_c = vsigma.as_ref().map(|_| vec![0.0; sigma_dim]);
-
-        self.pbe_x.eval_exc_vxc(
+        self.wpbeh_full.eval_exc_vxc(
             np,
             rho,
             sigma,
-            zk_x.as_deref_mut(),
-            vrho_x.as_deref_mut(),
-            vsigma_x.as_deref_mut(),
+            zk_full.as_deref_mut(),
+            vrho_full.as_deref_mut(),
+            vsigma_full.as_deref_mut(),
         );
+
+        let mut zk_sr = zk.is_some().then(|| vec![0.0; np]);
+        let mut vrho_sr = vrho.as_ref().map(|vr| vec![0.0; vr.len()]);
+        let mut vsigma_sr = vsigma.as_ref().map(|vs| vec![0.0; vs.len()]);
+
+        self.wpbeh_sr.eval_exc_vxc(
+            np,
+            rho,
+            sigma,
+            zk_sr.as_deref_mut(),
+            vrho_sr.as_deref_mut(),
+            vsigma_sr.as_deref_mut(),
+        );
+
+        let mut zk_c = zk.is_some().then(|| vec![0.0; np]);
+        let mut vrho_c = vrho.as_ref().map(|vr| vec![0.0; vr.len()]);
+        let mut vsigma_c = vsigma.as_ref().map(|vs| vec![0.0; vs.len()]);
 
         self.pbe_c.eval_exc_vxc(
             np,
@@ -135,23 +147,32 @@ impl GgaFunctional for Hse06Hybrid {
             vsigma_c.as_deref_mut(),
         );
 
-        let dft_x = 1.0 - self.exact_exchange;
+        let beta = self.exact_exchange;
 
-        if let (Some(z_out), Some(zx), Some(zc)) = (&mut zk, zk_x, zk_c) {
+        if let Some(zk_out) = zk {
+            let zf = zk_full.unwrap();
+            let zs = zk_sr.unwrap();
+            let zc = zk_c.unwrap();
             for i in 0..np {
-                z_out[i] = dft_x * zx[i] + zc[i];
+                zk_out[i] = zf[i] - beta * zs[i] + zc[i];
             }
         }
 
-        if let (Some(vr_out), Some(vrx), Some(vrc)) = (&mut vrho, vrho_x, vrho_c) {
-            for i in 0..rho_dim {
-                vr_out[i] = dft_x * vrx[i] + vrc[i];
+        if let Some(vrho_out) = vrho {
+            let vrf = vrho_full.unwrap();
+            let vrs = vrho_sr.unwrap();
+            let vrc = vrho_c.unwrap();
+            for i in 0..vrho_out.len() {
+                vrho_out[i] = vrf[i] - beta * vrs[i] + vrc[i];
             }
         }
 
-        if let (Some(vs_out), Some(vsx), Some(vsc)) = (&mut vsigma, vsigma_x, vsigma_c) {
-            for i in 0..sigma_dim {
-                vs_out[i] = dft_x * vsx[i] + vsc[i];
+        if let Some(vsigma_out) = vsigma {
+            let vsf = vsigma_full.unwrap();
+            let vss = vsigma_sr.unwrap();
+            let vsc = vsigma_c.unwrap();
+            for i in 0..vsigma_out.len() {
+                vsigma_out[i] = vsf[i] - beta * vss[i] + vsc[i];
             }
         }
     }
@@ -165,6 +186,5 @@ impl GgaFunctional for Hse06Hybrid {
         _v2rhosigma: Option<&mut [f64]>,
         _v2sigma2: Option<&mut [f64]>,
     ) {
-        unimplemented!("HSE06 fxc not yet implemented");
     }
 }

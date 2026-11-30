@@ -15,6 +15,7 @@ pub mod mixed;
 pub mod mixed_generated;
 pub mod parallel;
 pub mod registry;
+pub mod special;
 pub mod traits;
 pub mod types;
 

@@ -71,3 +71,23 @@ fn test_p86_variants_consistency() {
 
     assert_relative_eq!(zk1[0], zk2[0], epsilon = 1e-4);
 }
+
+#[test]
+fn test_p86vwn_unpolarized() {
+    let func = P86Correlation::new_vwn(Spin::Unpolarized);
+    let rho = [0.1];
+    let sigma = [0.02];
+    let mut zk = [0.0];
+    let mut vrho = [0.0];
+    let mut vsigma = [0.0];
+
+    func.eval_exc_vxc(1, &rho, &sigma, Some(&mut zk), Some(&mut vrho), Some(&mut vsigma));
+
+    let ref_zk = -0.04157398504410449;
+    let ref_vrho = -0.07064082710762083;
+    let ref_vsigma = 0.047037108765630414;
+
+    assert_relative_eq!(zk[0], ref_zk, epsilon = 1e-12);
+    assert_relative_eq!(vrho[0], ref_vrho, epsilon = 1e-11);
+    assert_relative_eq!(vsigma[0], ref_vsigma, epsilon = 1e-11);
+}

@@ -47,6 +47,14 @@ impl Dual {
     }
 
     #[inline(always)]
+    pub fn recip(self) -> Self {
+        Self {
+            val: 1.0 / self.val,
+            der: -self.der / (self.val * self.val),
+        }
+    }
+
+    #[inline(always)]
     pub fn ln(self) -> Self {
         Self {
             val: self.val.ln(),
@@ -145,6 +153,28 @@ impl Dual {
         Self {
             val: self.val.atan(),
             der: self.der / (1.0 + self.val * self.val),
+        }
+    }
+
+    #[inline(always)]
+    pub fn erfcx(self) -> Self {
+        let val = crate::special::erfcx(self.val);
+        // d/dx erfcx(x) = 2*x*erfcx(x) - 2 / sqrt(pi)
+        let d = 2.0 * self.val * val - 2.0 / std::f64::consts::PI.sqrt();
+        Self {
+            val,
+            der: self.der * d,
+        }
+    }
+
+    #[inline(always)]
+    pub fn exp_e1(self) -> Self {
+        let val = crate::special::exp_e1(self.val);
+        // d/dx [exp(x) E_1(x)] = exp(x) E_1(x) - 1 / x
+        let d = if self.val == 0.0 { 0.0 } else { val - 1.0 / self.val };
+        Self {
+            val,
+            der: self.der * d,
         }
     }
 }
@@ -290,5 +320,29 @@ impl Div<Dual> for f64 {
             val: self / rhs.val,
             der: -self * rhs.der / (rhs.val * rhs.val),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use approx::assert_relative_eq;
+
+    #[test]
+    fn test_erfcx_dual() {
+        let x = 1.5;
+        let d = Dual::var(x).erfcx();
+        let h = 1e-7;
+        let fd = (Dual::var(x + h).erfcx().val - Dual::var(x - h).erfcx().val) / (2.0 * h);
+        assert_relative_eq!(d.der, fd, epsilon = 1e-8);
+    }
+
+    #[test]
+    fn test_exp_e1_dual() {
+        let x = 2.0;
+        let d = Dual::var(x).exp_e1();
+        let h = 1e-7;
+        let fd = (Dual::var(x + h).exp_e1().val - Dual::var(x - h).exp_e1().val) / (2.0 * h);
+        assert_relative_eq!(d.der, fd, epsilon = 1e-8);
     }
 }

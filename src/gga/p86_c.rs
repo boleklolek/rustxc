@@ -26,6 +26,51 @@ const MDELTA: f64 = 0.472;
 pub const FTILDE_P86: f64 = 1.745 * 0.11;
 pub const FTILDE_P86_FT: f64 = 1.7454151061251239789 * 0.11;
 
+const VWN5_PARA_A: f64 = 0.0310907;
+const VWN5_PARA_B: f64 = 3.72744;
+const VWN5_PARA_C: f64 = 12.9352;
+const VWN5_PARA_X0: f64 = -0.10498;
+
+const VWN5_FERRO_A: f64 = 0.01554535;
+const VWN5_FERRO_B: f64 = 7.06042;
+const VWN5_FERRO_C: f64 = 18.0578;
+const VWN5_FERRO_X0: f64 = -0.32500;
+
+const VWN5_ALPHA_A: f64 = -1.0 / (6.0 * std::f64::consts::PI * std::f64::consts::PI);
+const VWN5_ALPHA_B: f64 = 1.13107;
+const VWN5_ALPHA_C: f64 = 13.0045;
+const VWN5_ALPHA_X0: f64 = -0.0047584;
+
+#[inline(always)]
+fn vwn_kernel_dual(x: Dual, a: f64, b: f64, c: f64, x0: f64) -> Dual {
+    let q = (4.0 * c - b * b).sqrt();
+    let xx = x * x + x * b + c;
+    let xx0 = x0 * x0 + b * x0 + c;
+
+    let atan1 = (Dual::constant(q) / (x * 2.0 + b)).atan();
+    let term1 = (x * x / xx).ln() + atan1 * (2.0 * b / q);
+
+    let term2 = ((x - x0) * (x - x0) / xx).ln()
+        + atan1 * (2.0 * (b + 2.0 * x0) / q);
+
+    (term1 - term2 * (b * x0 / xx0)) * a
+}
+
+#[inline(always)]
+fn vwn_kernel_f64(x: f64, a: f64, b: f64, c: f64, x0: f64) -> f64 {
+    let q = (4.0 * c - b * b).sqrt();
+    let xx = x * x + b * x + c;
+    let xx0 = x0 * x0 + b * x0 + c;
+
+    let atan1 = (q / (2.0 * x + b)).atan();
+    let term1 = (x * x / xx).ln() + (2.0 * b / q) * atan1;
+
+    let term2 = ((x - x0) * (x - x0) / xx).ln()
+        + (2.0 * (b + 2.0 * x0) / q) * atan1;
+
+    a * (term1 - (b * x0 / xx0) * term2)
+}
+
 #[inline(always)]
 fn pz_kernel(r: f64, para: bool) -> f64 {
     if r >= 1.0 {
@@ -71,6 +116,7 @@ pub struct P86Correlation {
     spin: Spin,
     id: i32,
     ftilde: f64,
+    pub lda_vwn: bool,
 }
 
 impl P86Correlation {
@@ -80,6 +126,7 @@ impl P86Correlation {
             spin,
             id: 132,
             ftilde: FTILDE_P86,
+            lda_vwn: false,
         }
     }
 
@@ -89,6 +136,27 @@ impl P86Correlation {
             spin,
             id: 217,
             ftilde: FTILDE_P86_FT,
+            lda_vwn: false,
+        }
+    }
+
+    /// Creates Perdew 86 correlation based on VWN5 (XC_GGA_C_P86VWN, ID = 252)
+    pub fn new_vwn(spin: Spin) -> Self {
+        Self {
+            spin,
+            id: 252,
+            ftilde: FTILDE_P86,
+            lda_vwn: true,
+        }
+    }
+
+    /// Creates Perdew 86 correlation based on VWN5 with high-precision ftilde (XC_GGA_C_P86VWN_FT, ID = 253)
+    pub fn new_vwn_ft(spin: Spin) -> Self {
+        Self {
+            spin,
+            id: 253,
+            ftilde: FTILDE_P86_FT,
+            lda_vwn: true,
         }
     }
 
@@ -97,20 +165,38 @@ impl P86Correlation {
         let rs_factor = (3.0 / (4.0 * PI)).powf(1.0 / 3.0);
         let rs = rs_factor / rho.powf(1.0 / 3.0);
 
-        let ec_para = pz_kernel(rs, true);
-        let f_pz = if zeta.abs() < 1e-12 {
-            ec_para
+        let f_lda = if self.lda_vwn {
+            let x = rs.sqrt();
+            let ec0 = vwn_kernel_f64(x, VWN5_PARA_A, VWN5_PARA_B, VWN5_PARA_C, VWN5_PARA_X0);
+            if zeta.abs() < 1e-12 {
+                ec0
+            } else {
+                let ec1 = vwn_kernel_f64(x, VWN5_FERRO_A, VWN5_FERRO_B, VWN5_FERRO_C, VWN5_FERRO_X0);
+                let ac = vwn_kernel_f64(x, VWN5_ALPHA_A, VWN5_ALPHA_B, VWN5_ALPHA_C, VWN5_ALPHA_X0);
+                let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+                let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
+                let opz = (1.0 + zeta).max(0.0);
+                let omz = (1.0 - zeta).max(0.0);
+                let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
+                let zeta4 = zeta.powi(4);
+                ec0 + ac * c0 * f_zeta * (1.0 - zeta4) + (ec1 - ec0) * f_zeta * zeta4
+            }
         } else {
-            let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
-            let opz = (1.0 + zeta).max(0.0);
-            let omz = (1.0 - zeta).max(0.0);
-            let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
-            let ec_ferro = pz_kernel(rs, false);
-            ec_para + f_zeta * (ec_ferro - ec_para)
+            let ec_para = pz_kernel(rs, true);
+            if zeta.abs() < 1e-12 {
+                ec_para
+            } else {
+                let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+                let opz = (1.0 + zeta).max(0.0);
+                let omz = (1.0 - zeta).max(0.0);
+                let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
+                let ec_ferro = pz_kernel(rs, false);
+                ec_para + f_zeta * (ec_ferro - ec_para)
+            }
         };
 
         if sigma_tot <= MIN_GRADIENT {
-            return f_pz;
+            return f_lda;
         }
 
         let opz = (1.0 + zeta).max(0.0);
@@ -126,7 +212,7 @@ impl P86Correlation {
         let m_phi = self.ftilde * (ccinf / cc) * x1;
 
         let h = (x1 * x1) * (-m_phi).exp() * (cc / dd);
-        f_pz + h
+        f_lda + h
     }
 
     #[inline(always)]
@@ -134,20 +220,38 @@ impl P86Correlation {
         let rs_factor = (3.0 / (4.0 * PI)).powf(1.0 / 3.0);
         let rs_dual = Dual::constant(rs_factor) / rho_dual.powf(1.0 / 3.0);
 
-        let ec_para = pz_kernel_dual(rs_dual, true);
-        let f_pz = if zeta.abs() < 1e-12 {
-            ec_para
+        let f_lda = if self.lda_vwn {
+            let x = rs_dual.sqrt();
+            let ec0 = vwn_kernel_dual(x, VWN5_PARA_A, VWN5_PARA_B, VWN5_PARA_C, VWN5_PARA_X0);
+            if zeta.abs() < 1e-12 {
+                ec0
+            } else {
+                let ec1 = vwn_kernel_dual(x, VWN5_FERRO_A, VWN5_FERRO_B, VWN5_FERRO_C, VWN5_FERRO_X0);
+                let ac = vwn_kernel_dual(x, VWN5_ALPHA_A, VWN5_ALPHA_B, VWN5_ALPHA_C, VWN5_ALPHA_X0);
+                let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+                let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
+                let opz = (1.0 + zeta).max(0.0);
+                let omz = (1.0 - zeta).max(0.0);
+                let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
+                let zeta4 = zeta.powi(4);
+                ec0 + ac * (c0 * f_zeta * (1.0 - zeta4)) + (ec1 - ec0) * (f_zeta * zeta4)
+            }
         } else {
-            let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
-            let opz = (1.0 + zeta).max(0.0);
-            let omz = (1.0 - zeta).max(0.0);
-            let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
-            let ec_ferro = pz_kernel_dual(rs_dual, false);
-            ec_para + (ec_ferro - ec_para) * f_zeta
+            let ec_para = pz_kernel_dual(rs_dual, true);
+            if zeta.abs() < 1e-12 {
+                ec_para
+            } else {
+                let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+                let opz = (1.0 + zeta).max(0.0);
+                let omz = (1.0 - zeta).max(0.0);
+                let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
+                let ec_ferro = pz_kernel_dual(rs_dual, false);
+                ec_para + (ec_ferro - ec_para) * f_zeta
+            }
         };
 
         if sigma_tot <= MIN_GRADIENT {
-            return f_pz;
+            return f_lda;
         }
 
         let opz = (1.0 + zeta).max(0.0);
@@ -165,7 +269,7 @@ impl P86Correlation {
         let m_phi = x1 * (Dual::constant(self.ftilde * ccinf) / cc);
 
         let h = (x1 * x1) * (Dual::constant(0.0) - m_phi).exp() * (cc / Dual::constant(dd));
-        f_pz + h
+        f_lda + h
     }
 
     #[inline(always)]
@@ -178,12 +282,22 @@ impl P86Correlation {
         let omz = Dual::constant(1.0) - zeta_dual;
         let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - Dual::constant(2.0)) / fz_denom;
 
-        let ec_para = pz_kernel(rs, true);
-        let ec_ferro = pz_kernel(rs, false);
-        let f_pz = Dual::constant(ec_para) + f_zeta * (ec_ferro - ec_para);
+        let f_lda = if self.lda_vwn {
+            let x = rs.sqrt();
+            let ec0 = vwn_kernel_f64(x, VWN5_PARA_A, VWN5_PARA_B, VWN5_PARA_C, VWN5_PARA_X0);
+            let ec1 = vwn_kernel_f64(x, VWN5_FERRO_A, VWN5_FERRO_B, VWN5_FERRO_C, VWN5_FERRO_X0);
+            let ac = vwn_kernel_f64(x, VWN5_ALPHA_A, VWN5_ALPHA_B, VWN5_ALPHA_C, VWN5_ALPHA_X0);
+            let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
+            let zeta4 = zeta_dual.powf(4.0);
+            Dual::constant(ec0) + f_zeta * (Dual::constant(ac * c0) * (Dual::constant(1.0) - zeta4) + Dual::constant(ec1 - ec0) * zeta4)
+        } else {
+            let ec_para = pz_kernel(rs, true);
+            let ec_ferro = pz_kernel(rs, false);
+            Dual::constant(ec_para) + f_zeta * (ec_ferro - ec_para)
+        };
 
         if sigma_tot <= MIN_GRADIENT {
-            return f_pz;
+            return f_lda;
         }
 
         let dd = ((opz.powf(5.0 / 3.0) + omz.powf(5.0 / 3.0)) * 0.5).sqrt();
@@ -197,7 +311,7 @@ impl P86Correlation {
         let m_phi = self.ftilde * (ccinf / cc) * x1;
 
         let h = Dual::constant((x1 * x1) * (-m_phi).exp() * cc) / dd;
-        f_pz + h
+        f_lda + h
     }
 
     #[inline(always)]
@@ -205,16 +319,34 @@ impl P86Correlation {
         let rs_factor = (3.0 / (4.0 * PI)).powf(1.0 / 3.0);
         let rs = rs_factor / rho.powf(1.0 / 3.0);
 
-        let ec_para = pz_kernel(rs, true);
-        let f_pz = if zeta.abs() < 1e-12 {
-            ec_para
+        let f_lda = if self.lda_vwn {
+            let x = rs.sqrt();
+            let ec0 = vwn_kernel_f64(x, VWN5_PARA_A, VWN5_PARA_B, VWN5_PARA_C, VWN5_PARA_X0);
+            if zeta.abs() < 1e-12 {
+                ec0
+            } else {
+                let ec1 = vwn_kernel_f64(x, VWN5_FERRO_A, VWN5_FERRO_B, VWN5_FERRO_C, VWN5_FERRO_X0);
+                let ac = vwn_kernel_f64(x, VWN5_ALPHA_A, VWN5_ALPHA_B, VWN5_ALPHA_C, VWN5_ALPHA_X0);
+                let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+                let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
+                let opz = (1.0 + zeta).max(0.0);
+                let omz = (1.0 - zeta).max(0.0);
+                let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
+                let zeta4 = zeta.powi(4);
+                ec0 + ac * c0 * f_zeta * (1.0 - zeta4) + (ec1 - ec0) * f_zeta * zeta4
+            }
         } else {
-            let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
-            let opz = (1.0 + zeta).max(0.0);
-            let omz = (1.0 - zeta).max(0.0);
-            let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
-            let ec_ferro = pz_kernel(rs, false);
-            ec_para + f_zeta * (ec_ferro - ec_para)
+            let ec_para = pz_kernel(rs, true);
+            if zeta.abs() < 1e-12 {
+                ec_para
+            } else {
+                let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+                let opz = (1.0 + zeta).max(0.0);
+                let omz = (1.0 - zeta).max(0.0);
+                let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
+                let ec_ferro = pz_kernel(rs, false);
+                ec_para + f_zeta * (ec_ferro - ec_para)
+            }
         };
 
         let opz = (1.0 + zeta).max(0.0);
@@ -230,7 +362,7 @@ impl P86Correlation {
         let m_phi = x1 * (self.ftilde * (ccinf / cc));
 
         let h = (x1 * x1) * (Dual::constant(0.0) - m_phi).exp() * (cc / dd);
-        Dual::constant(f_pz) + h
+        Dual::constant(f_lda) + h
     }
 }
 

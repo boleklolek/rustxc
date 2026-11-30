@@ -1,7 +1,9 @@
 //! Short-range recipe B88 exchange functional with erf attenuation (XC_GGA_X_ITYH, ID = 529)
+//! and short-range recipe for OPTX functional (XC_GGA_X_ITYH_OPTX, ID = 622)
 //!
 //! References:
 //! - H. Iikura, T. Tsuneda, T. Yanai, and K. Hirao, J. Chem. Phys. 115, 3540 (2001)
+//! - N. C. Handy and A. J. Cohen, Mol. Phys. 99, 403 (2001)
 
 use crate::autodiff::Dual;
 use crate::constants::{CX_SLATER, MIN_DENSITY, MIN_GRADIENT};
@@ -27,13 +29,61 @@ pub static ITYH_INFO: FunctionalInfo = FunctionalInfo {
     doi: &["10.1063/1.1388041"],
 };
 
+pub static ITYH_OPTX_INFO: FunctionalInfo = FunctionalInfo {
+    id: 622,
+    codename: "XC_GGA_X_ITYH_OPTX",
+    name: "Short-range recipe for OPTX functional",
+    family: Family::Gga,
+    kind: Kind::Exchange,
+    flags: DerivativeFlags {
+        exc: true,
+        vxc: true,
+        fxc: false,
+        kxc: false,
+        lxc: false,
+    },
+    references: &[
+        "N. C. Handy and A. J. Cohen, Mol. Phys. 99, 403 (2001)",
+        "H. Iikura, T. Tsuneda, T. Yanai, and K. Hirao, J. Chem. Phys. 115, 3540 (2001)",
+    ],
+    doi: &["10.1080/00268970010018431", "10.1063/1.1388041"],
+};
+
+pub static ITYH_PBE_INFO: FunctionalInfo = FunctionalInfo {
+    id: 623,
+    codename: "XC_GGA_X_ITYH_PBE",
+    name: "Short-range recipe for PBE functional",
+    family: Family::Gga,
+    kind: Kind::Exchange,
+    flags: DerivativeFlags {
+        exc: true,
+        vxc: true,
+        fxc: false,
+        kxc: false,
+        lxc: false,
+    },
+    references: &[
+        "J. P. Perdew, K. Burke, and M. Ernzerhof, Phys. Rev. Lett. 77, 3865 (1996)",
+        "H. Iikura, T. Tsuneda, T. Yanai, and K. Hirao, J. Chem. Phys. 115, 3540 (2001)",
+    ],
+    doi: &["10.1103/PhysRevLett.77.3865", "10.1063/1.1388041"],
+};
+
 const M_CBRTPI: f64 = 1.464591887561523263020142527263790391739;
 const M_CBRT2: f64 = 1.259921049894873164767210607278228350570;
 const M_CBRT3: f64 = 1.442249570307408382321638310780109588392;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ItyhVariant {
+    B88,
+    Optx,
+    Pbe,
+}
+
 #[derive(Debug, Clone)]
 pub struct ItyhExchange {
     spin: Spin,
+    variant: ItyhVariant,
     omega: f64,
     beta: f64,
 }
@@ -42,6 +92,7 @@ impl ItyhExchange {
     pub fn new(spin: Spin) -> Self {
         Self {
             spin,
+            variant: ItyhVariant::B88,
             omega: 0.2,
             beta: 0.0042,
         }
@@ -50,6 +101,43 @@ impl ItyhExchange {
     pub fn with_omega(spin: Spin, omega: f64) -> Self {
         Self {
             spin,
+            variant: ItyhVariant::B88,
+            omega,
+            beta: 0.0042,
+        }
+    }
+
+    pub fn new_optx(spin: Spin) -> Self {
+        Self {
+            spin,
+            variant: ItyhVariant::Optx,
+            omega: 0.2,
+            beta: 0.0042,
+        }
+    }
+
+    pub fn with_optx_omega(spin: Spin, omega: f64) -> Self {
+        Self {
+            spin,
+            variant: ItyhVariant::Optx,
+            omega,
+            beta: 0.0042,
+        }
+    }
+
+    pub fn new_pbe(spin: Spin) -> Self {
+        Self {
+            spin,
+            variant: ItyhVariant::Pbe,
+            omega: 0.33,
+            beta: 0.0042,
+        }
+    }
+
+    pub fn with_pbe_omega(spin: Spin, omega: f64) -> Self {
+        Self {
+            spin,
+            variant: ItyhVariant::Pbe,
             omega,
             beta: 0.0042,
         }
@@ -74,12 +162,34 @@ impl ItyhExchange {
         let rho_4_3 = rho_s.powf(4.0 / 3.0);
         let x = s / rho_4_3;
 
-        let asinh_x = x.asinh();
-        let b_t3 = x * asinh_x * (6.0 * self.beta) + 1.0;
-        let b_t4 = 2.0_f64.powf(2.0 / 3.0) * M_CBRTPI / M_CBRT3;
-        let f_b88 = (b_t4 / b_t3) * (x * x) * (2.0 / 3.0 * self.beta) + 1.0;
+        let f_enh = match self.variant {
+            ItyhVariant::B88 => {
+                let asinh_x = x.asinh();
+                let b_t3 = x * asinh_x * (6.0 * self.beta) + 1.0;
+                let b_t4 = 2.0_f64.powf(2.0 / 3.0) * M_CBRTPI / M_CBRT3;
+                (b_t4 / b_t3) * (x * x) * (2.0 / 3.0 * self.beta) + 1.0
+            }
+            ItyhVariant::Optx => {
+                // In LibXC's Maple implementation of gga_x_ityh_optx.mpl,
+                // params_a_gamma = 6.0 from gga_x_ityh.mpl was used in optx_f
+                let x2 = x * x;
+                let denom = x2 * 6.0 + 1.0;
+                let u = (x2 * 6.0) / denom;
+                let x_factor_c = 3.0 / 8.0 * (3.0 / std::f64::consts::PI).powf(1.0 / 3.0) * 4.0_f64.powf(2.0 / 3.0);
+                let b_param = 1.43169 / x_factor_c;
+                Dual::constant(1.05151) + u * u * b_param
+            }
+            ItyhVariant::Pbe => {
+                let x2s = 1.0 / (2.0 * (6.0 * std::f64::consts::PI * std::f64::consts::PI).powf(1.0 / 3.0));
+                let s_pbe = x * x2s;
+                let s2_pbe = s_pbe * s_pbe;
+                let kappa = 0.8040;
+                let mu = 0.2195149727645171;
+                Dual::constant(1.0 + kappa) - Dual::constant(kappa) / (s2_pbe * (mu / kappa) + 1.0)
+            }
+        };
 
-        let a = (f_b88.sqrt() * (self.omega / (6.0 * M_CBRT2) * (3.0 / std::f64::consts::PI).powf(2.0 / 3.0)))
+        let a = (f_enh.sqrt() * (self.omega / (6.0 * M_CBRT2) * (3.0 / std::f64::consts::PI).powf(2.0 / 3.0)))
             * rho_s.powf(-1.0 / 3.0);
 
         let hc1 = if a.val < 1.35 {
@@ -104,7 +214,7 @@ impl ItyhExchange {
                 + t3.powf(-2.0) * (1.0 / 36.0)
         };
 
-        rho_4_3 * (f_b88 * hc1 * (-CX_SLATER * M_CBRT2))
+        rho_4_3 * (f_enh * hc1 * (-CX_SLATER * M_CBRT2))
     }
 
     #[inline(always)]
@@ -127,7 +237,11 @@ impl ItyhExchange {
 
 impl Functional for ItyhExchange {
     fn info(&self) -> &FunctionalInfo {
-        &ITYH_INFO
+        match self.variant {
+            ItyhVariant::B88 => &ITYH_INFO,
+            ItyhVariant::Optx => &ITYH_OPTX_INFO,
+            ItyhVariant::Pbe => &ITYH_PBE_INFO,
+        }
     }
 
     fn spin(&self) -> Spin {
@@ -194,16 +308,18 @@ impl GgaFunctional for ItyhExchange {
                         }
                         continue;
                     }
+
                     let s = sigma[i];
-                    let (ea, de_drho, de_dsigma) = self.eval_spin_channel(0.5 * r, 0.25 * s);
+                    let (ea, vr, vs) = self.eval_spin_channel(0.5 * r, 0.25 * s);
+
                     if let Some(ref mut z) = zk {
                         z[i] = (2.0 * ea) / r;
                     }
-                    if let Some(ref mut vr) = vrho {
-                        vr[i] = de_drho;
+                    if let Some(ref mut v_r) = vrho {
+                        v_r[i] = vr;
                     }
-                    if let Some(ref mut vs) = vsigma {
-                        vs[i] = 0.5 * de_dsigma;
+                    if let Some(ref mut v_s) = vsigma {
+                        v_s[i] = 0.5 * vs;
                     }
                 }
             }
@@ -212,6 +328,7 @@ impl GgaFunctional for ItyhExchange {
                     let ra = rho[2 * i];
                     let rb = rho[2 * i + 1];
                     let r_tot = ra + rb;
+
                     if r_tot <= MIN_DENSITY {
                         if let Some(ref mut z) = zk {
                             z[i] = 0.0;
@@ -227,21 +344,23 @@ impl GgaFunctional for ItyhExchange {
                         }
                         continue;
                     }
+
                     let sa = sigma[3 * i];
                     let sb = sigma[3 * i + 2];
-                    let (ea, de_dra, de_dsa) = self.eval_spin_channel(ra, sa);
-                    let (eb, de_drb, de_dsb) = self.eval_spin_channel(rb, sb);
+                    let (ea, vra, vsa) = self.eval_spin_channel(ra, sa);
+                    let (eb, vrb, vsb) = self.eval_spin_channel(rb, sb);
+
                     if let Some(ref mut z) = zk {
                         z[i] = (ea + eb) / r_tot;
                     }
                     if let Some(ref mut vr) = vrho {
-                        vr[2 * i] = de_dra;
-                        vr[2 * i + 1] = de_drb;
+                        vr[2 * i] = vra;
+                        vr[2 * i + 1] = vrb;
                     }
                     if let Some(ref mut vs) = vsigma {
-                        vs[3 * i] = de_dsa;
+                        vs[3 * i] = vsa;
                         vs[3 * i + 1] = 0.0;
-                        vs[3 * i + 2] = de_dsb;
+                        vs[3 * i + 2] = vsb;
                     }
                 }
             }

@@ -44,6 +44,23 @@ pub static PBESOL_C_INFO: FunctionalInfo = FunctionalInfo {
     doi: &["10.1103/PhysRevLett.100.136406"],
 };
 
+pub static PBEINT_C_INFO: FunctionalInfo = FunctionalInfo {
+    id: 62,
+    codename: "XC_GGA_C_PBEINT",
+    name: "PBE for hybrid interfaces",
+    family: Family::Gga,
+    kind: Kind::Correlation,
+    flags: DerivativeFlags {
+        exc: true,
+        vxc: true,
+        fxc: false,
+        kxc: false,
+        lxc: false,
+    },
+    references: &["E. Fabiano, L. A. Constantin, and F. Della Sala, Phys. Rev. B 82, 113104 (2010)"],
+    doi: &["10.1103/PhysRevB.82.113104"],
+};
+
 #[derive(Debug, Clone)]
 pub struct PbeCorrelation {
     spin: Spin,
@@ -60,7 +77,7 @@ impl PbeCorrelation {
             spin,
             beta: 0.06672455060314922,
             gamma,
-            pw92: Pw92Correlation::new(spin),
+            pw92: Pw92Correlation::new_mod(spin),
         }
     }
 
@@ -71,13 +88,28 @@ impl PbeCorrelation {
             spin,
             beta,
             gamma,
-            pw92: Pw92Correlation::new(spin),
+            pw92: Pw92Correlation::new_mod(spin),
         }
     }
 
     /// Creates PBEsol correlation ($\beta = 0.046$)
     pub fn new_pbesol(spin: Spin) -> Self {
         Self::with_params(spin, 0.046)
+    }
+
+    /// Creates PBE_MOL correlation ($\beta = 0.08384$)
+    pub fn new_pbe_mol(spin: Spin) -> Self {
+        Self::with_params(spin, 0.08384)
+    }
+
+    /// Creates APBE correlation ($\beta = 3 \cdot 0.260 / \pi^2$)
+    pub fn new_apbe(spin: Spin) -> Self {
+        Self::with_params(spin, 3.0 * 0.260 / (PI * PI))
+    }
+
+    /// Creates PBEINT correlation ($\beta = 0.052$)
+    pub fn new_pbeint(spin: Spin) -> Self {
+        Self::with_params(spin, 0.052)
     }
 
     #[inline(always)]

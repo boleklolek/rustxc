@@ -41,3 +41,13 @@ fn test_vwn_rpa_unpolarized() {
     assert!(zk[0] < 0.0);
     assert!(zk[1] < 0.0);
 }
+
+#[test]
+fn test_vwn3_polarized() {
+    let vwn3 = VwnCorrelation::new_vwn3(Spin::Polarized);
+    let rho = [0.06, 0.04];
+    let mut zk = [0.0];
+    vwn3.eval_exc(1, &rho, &mut zk);
+    // LibXC reference value: -0.05267625622232408
+    assert_relative_eq!(zk[0], -0.05267625622232408, epsilon = 1e-12);
+}

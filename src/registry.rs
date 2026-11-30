@@ -30,6 +30,10 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_LDA_X => Some(FunctionalInstance::Lda(Box::new(SlaterExchange::new(spin)))),
         ids::XC_LDA_C_VWN => Some(FunctionalInstance::Lda(Box::new(VwnCorrelation::new(spin)))),
         ids::XC_LDA_C_VWN_RPA => Some(FunctionalInstance::Lda(Box::new(VwnCorrelation::new_rpa(spin)))),
+        ids::XC_LDA_C_VWN_1 => Some(FunctionalInstance::Lda(Box::new(VwnCorrelation::new_vwn1(spin)))),
+        ids::XC_LDA_C_VWN_2 => Some(FunctionalInstance::Lda(Box::new(VwnCorrelation::new_vwn2(spin)))),
+        ids::XC_LDA_C_VWN_3 => Some(FunctionalInstance::Lda(Box::new(VwnCorrelation::new_vwn3(spin)))),
+        ids::XC_LDA_C_VWN_4 => Some(FunctionalInstance::Lda(Box::new(VwnCorrelation::new_vwn4(spin)))),
         ids::XC_LDA_C_PZ => Some(FunctionalInstance::Lda(Box::new(PzCorrelation::new(spin)))),
         ids::XC_LDA_C_PW => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new(spin)))),
         ids::XC_LDA_C_PW_MOD => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_mod(spin)))),
@@ -38,27 +42,52 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_LDA_C_UPW92 => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_upw92(spin)))),
         ids::XC_LDA_C_RPW92 => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_rpw92(spin)))),
         ids::XC_LDA_K_TF => Some(FunctionalInstance::Lda(Box::new(ThomasFermiKinetic::new(spin)))),
+        ids::XC_LDA_X_ERF => Some(FunctionalInstance::Lda(Box::new(crate::lda::ErfLdaExchange::new(spin)))),
         ids::XC_GGA_X_PBE => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new(spin)))),
         ids::XC_GGA_X_PBE_R => Some(FunctionalInstance::Gga(Box::new(PbeExchange::with_params(spin, 1.245, 0.2195149727645171)))),
         ids::XC_GGA_X_B88 => Some(FunctionalInstance::Gga(Box::new(Becke88Exchange::new(spin)))),
+        ids::XC_GGA_X_B86 => Some(FunctionalInstance::Gga(Box::new(crate::gga::B86Exchange::new(spin)))),
+        ids::XC_GGA_X_B86_MGC => Some(FunctionalInstance::Gga(Box::new(crate::gga::B86Exchange::new_mgc(spin)))),
+        ids::XC_GGA_X_B86_R => Some(FunctionalInstance::Gga(Box::new(crate::gga::B86Exchange::new_b86_r(spin)))),
+        ids::XC_GGA_X_OPTB86B_VDW => Some(FunctionalInstance::Gga(Box::new(crate::gga::B86Exchange::new_optb86b(spin)))),
+        ids::XC_GGA_X_PW86 => Some(FunctionalInstance::Gga(Box::new(crate::gga::Pw86Exchange::new(spin)))),
+        ids::XC_GGA_X_RPW86 => Some(FunctionalInstance::Gga(Box::new(crate::gga::Pw86Exchange::new_rpw86(spin)))),
         ids::XC_GGA_X_OPTX => Some(FunctionalInstance::Gga(Box::new(OptxExchange::new(spin)))),
         ids::XC_GGA_X_PW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new(spin)))),
         ids::XC_GGA_X_MPW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new_mpw91(spin)))),
         ids::XC_GGA_X_PW91_MOD => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new_mod(spin)))),
         ids::XC_GGA_X_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new_pbesol(spin)))),
+        ids::XC_GGA_X_PBE_MOL => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new_pbe_mol(spin)))),
+        ids::XC_GGA_X_PBEINT => Some(FunctionalInstance::Gga(Box::new(crate::gga::PbeintExchange::new(spin)))),
+        ids::XC_GGA_X_APBE => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new_apbe(spin)))),
         ids::XC_GGA_X_ITYH => Some(FunctionalInstance::Gga(Box::new(crate::gga::ItyhExchange::new(spin)))),
+        ids::XC_GGA_X_ITYH_OPTX => Some(FunctionalInstance::Gga(Box::new(crate::gga::ItyhExchange::new_optx(spin)))),
+        ids::XC_GGA_X_ITYH_PBE => Some(FunctionalInstance::Gga(Box::new(crate::gga::ItyhExchange::new_pbe(spin)))),
+        ids::XC_GGA_X_WPBEH => Some(FunctionalInstance::Gga(Box::new(crate::gga::WpbehExchange::new(spin)))),
         ids::XC_GGA_X_HJS_PBE => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_pbe(spin)))),
         ids::XC_GGA_X_HJS_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_pbe_sol(spin)))),
         ids::XC_GGA_X_HJS_B88 => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_b88(spin)))),
         ids::XC_GGA_X_HJS_B97X => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_b97x(spin)))),
+        ids::XC_GGA_X_SFAT => Some(FunctionalInstance::Gga(Box::new(crate::gga::SfatExchange::new_b88(spin)))),
+        ids::XC_GGA_X_SFAT_PBE => Some(FunctionalInstance::Gga(Box::new(crate::gga::SfatExchange::new_pbe(spin)))),
+        ids::XC_GGA_X_SSB_SW => Some(FunctionalInstance::Gga(Box::new(crate::gga::SsbSwExchange::new(spin)))),
+        ids::XC_GGA_X_WC => Some(FunctionalInstance::Gga(Box::new(crate::gga::WcExchange::new(spin)))),
+        ids::XC_GGA_X_CAP => Some(FunctionalInstance::Gga(Box::new(crate::gga::CapExchange::new(spin)))),
+        ids::XC_GGA_X_NCAP => Some(FunctionalInstance::Gga(Box::new(crate::gga::NcapExchange::new(spin)))),
+        ids::XC_GGA_X_NCAPR => Some(FunctionalInstance::Gga(Box::new(crate::gga::NcapExchange::new_revised(spin)))),
         ids::XC_GGA_X_KT1 => Some(FunctionalInstance::Gga(Box::new(crate::gga::Kt1Exchange::new(spin)))),
         ids::XC_GGA_X_RPBE => Some(FunctionalInstance::Gga(Box::new(RpbeExchange::new(spin)))),
         ids::XC_GGA_C_PBE => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new(spin)))),
         ids::XC_GGA_C_P86 => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new(spin)))),
         ids::XC_GGA_C_P86_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_ft(spin)))),
+        ids::XC_GGA_C_P86VWN => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_vwn(spin)))),
+        ids::XC_GGA_C_P86VWN_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_vwn_ft(spin)))),
         ids::XC_GGA_C_PW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Correlation::new(spin)))),
         ids::XC_GGA_C_LYP => Some(FunctionalInstance::Gga(Box::new(LypCorrelation::new(spin)))),
         ids::XC_GGA_C_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbesol(spin)))),
+        ids::XC_GGA_C_PBEINT => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbeint(spin)))),
+        ids::XC_GGA_C_PBE_MOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbe_mol(spin)))),
+        ids::XC_GGA_C_APBE => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_apbe(spin)))),
         ids::XC_GGA_XC_VV10 => Some(FunctionalInstance::Gga(Box::new(Vv10Correlation::new(spin)))),
         ids::XC_MGGA_X_TPSS => Some(FunctionalInstance::Mgga(Box::new(TpssExchange::new(spin)))),
         ids::XC_MGGA_C_TPSS => Some(FunctionalInstance::Mgga(Box::new(TpssCorrelation::new(spin)))),
@@ -72,14 +101,30 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_MGGA_X_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanExchange::new(spin)))),
         ids::XC_MGGA_C_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanCorrelation::new(spin)))),
         ids::XC_MGGA_C_BC95 => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::Bc95Correlation::new(spin)))),
+        ids::XC_MGGA_C_KCIS => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::KcisCorrelation::new(spin)))),
         _ => {
             if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
                 let info = get_info(id).cloned().expect("FunctionalInfo exists for all 702 functionals");
 
                 let mut components = Vec::with_capacity(recipe.components.len());
                 for spec in recipe.components {
-                    if let Some(comp_instance) = create_functional(spec.id, spin) {
-                        components.push((spec.weight, comp_instance));
+                    let comp_instance = if spec.id == ids::XC_GGA_X_WPBEH && spec.weight < 0.0 {
+                        Some(FunctionalInstance::Gga(Box::new(crate::gga::WpbehExchange::with_omega(spin, recipe.cam_omega))))
+                    } else if spec.id == ids::XC_LDA_X_ERF && recipe.cam_omega > 0.0 {
+                        Some(FunctionalInstance::Lda(Box::new(crate::lda::ErfLdaExchange::with_omega(spin, recipe.cam_omega))))
+                    } else if (spec.id == ids::XC_GGA_X_SFAT || spec.id == ids::XC_GGA_X_SFAT_PBE) && recipe.cam_omega > 0.0 {
+                        Some(FunctionalInstance::Gga(Box::new(crate::gga::SfatExchange::with_omega(spin, spec.id, recipe.cam_omega))))
+                    } else if spec.id == ids::XC_GGA_X_ITYH && recipe.cam_omega > 0.0 {
+                        Some(FunctionalInstance::Gga(Box::new(crate::gga::ItyhExchange::with_omega(spin, recipe.cam_omega))))
+                    } else if spec.id == ids::XC_GGA_X_ITYH_OPTX && recipe.cam_omega > 0.0 {
+                        Some(FunctionalInstance::Gga(Box::new(crate::gga::ItyhExchange::with_optx_omega(spin, recipe.cam_omega))))
+                    } else if spec.id == ids::XC_GGA_X_ITYH_PBE && recipe.cam_omega > 0.0 {
+                        Some(FunctionalInstance::Gga(Box::new(crate::gga::ItyhExchange::with_pbe_omega(spin, recipe.cam_omega))))
+                    } else {
+                        create_functional(spec.id, spin)
+                    };
+                    if let Some(instance) = comp_instance {
+                        components.push((spec.weight, instance));
                     } else {
                         return None;
                     }

@@ -1,6 +1,8 @@
 //! Generalized Gradient Approximation (GGA) functionals
 
+pub mod b86;
 pub mod b88;
+pub mod cap;
 pub mod hjs;
 pub mod ityh;
 pub mod kt1;
@@ -9,21 +11,33 @@ pub mod optx;
 pub mod p86_c;
 pub mod pbe;
 pub mod pbe_c;
+pub mod pw86;
 pub mod pw91_c;
 pub mod pw91_x;
 pub mod rpbe;
+pub mod sfat;
+pub mod ssb_sw;
 pub mod vv10;
+pub mod wc;
+pub mod wpbeh;
 
+pub use b86::B86Exchange;
 pub use b88::Becke88Exchange;
+pub use cap::{CapExchange, NcapExchange};
 pub use hjs::HjsExchange;
 pub use ityh::ItyhExchange;
 pub use kt1::Kt1Exchange;
 pub use lyp::LypCorrelation;
 pub use optx::OptxExchange;
 pub use p86_c::P86Correlation;
-pub use pbe::PbeExchange;
+pub use pbe::{PbeExchange, PbeintExchange};
 pub use pbe_c::PbeCorrelation;
+pub use pw86::Pw86Exchange;
 pub use pw91_c::Pw91Correlation;
 pub use pw91_x::Pw91Exchange;
 pub use rpbe::RpbeExchange;
+pub use sfat::SfatExchange;
+pub use ssb_sw::SsbSwExchange;
 pub use vv10::Vv10Correlation;
+pub use wc::WcExchange;
+pub use wpbeh::WpbehExchange;

@@ -104,6 +104,12 @@ fn test_hse06_hybrid() {
         Some(&mut vsigma),
     );
 
-    assert!(zk[0] < 0.0);
-    assert!(vrho[0] < 0.0);
+    // Exact reference from LibXC 7.1.2:
+    let ref_zk = -0.36326397410749245;
+    let ref_vrho = -0.4692956016805019;
+    let ref_vsigma = 0.0009510452993462676;
+
+    assert_relative_eq!(zk[0], ref_zk, epsilon = 1e-10);
+    assert_relative_eq!(vrho[0], ref_vrho, epsilon = 1e-10);
+    assert_relative_eq!(vsigma[0], ref_vsigma, epsilon = 1e-12);
 }

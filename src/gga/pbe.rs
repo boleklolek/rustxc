@@ -74,6 +74,16 @@ impl PbeExchange {
         }
     }
 
+    /// Creates PBE_MOL exchange ($\kappa = 0.804, \mu = 0.27583$)
+    pub fn new_pbe_mol(spin: Spin) -> Self {
+        Self::with_params(spin, 0.8040, 0.27583)
+    }
+
+    /// Creates APBE exchange ($\kappa = 0.804, \mu = 0.260$)
+    pub fn new_apbe(spin: Spin) -> Self {
+        Self::with_params(spin, 0.8040, 0.260)
+    }
+
     #[inline(always)]
     fn eval_point_unpolarized(&self, rho: f64, sigma: f64) -> (f64, f64, f64) {
         if rho <= MIN_DENSITY {
@@ -239,5 +249,200 @@ impl GgaFunctional for PbeExchange {
         _v2sigma2: Option<&mut [f64]>,
     ) {
         unimplemented!("PBE fxc (2nd derivatives) not yet implemented");
+    }
+}
+
+pub static PBEINT_X_INFO: FunctionalInfo = FunctionalInfo {
+    id: 60,
+    codename: "XC_GGA_X_PBEINT",
+    name: "PBE for hybrid interfaces",
+    family: Family::Gga,
+    kind: Kind::Exchange,
+    flags: DerivativeFlags {
+        exc: true,
+        vxc: true,
+        fxc: false,
+        kxc: false,
+        lxc: false,
+    },
+    references: &["E. Fabiano, L. A. Constantin, and F. Della Sala, Phys. Rev. B 82, 113104 (2010)"],
+    doi: &["10.1103/PhysRevB.82.113104"],
+};
+
+#[derive(Debug, Clone)]
+pub struct PbeintExchange {
+    spin: Spin,
+    kappa: f64,
+    alpha: f64,
+    mu_pbe: f64,
+    mu_ge: f64,
+}
+
+impl PbeintExchange {
+    pub fn new(spin: Spin) -> Self {
+        Self {
+            spin,
+            kappa: 0.8040,
+            alpha: 0.197,
+            mu_pbe: 0.2195149727645171,
+            mu_ge: 10.0 / 81.0,
+        }
+    }
+
+    #[inline(always)]
+    fn eval_point_unpolarized(&self, rho: f64, sigma: f64) -> (f64, f64, f64) {
+        if rho <= MIN_DENSITY {
+            return (0.0, 0.0, 0.0);
+        }
+
+        let cbrt_rho = rho.powf(ONE_THIRD);
+        let eps_x0 = -CX_SLATER * cbrt_rho;
+
+        let factor_s2 = 4.0 * (3.0 * PI * PI).powf(2.0 / 3.0);
+        let rho_8_3 = rho.powf(8.0 / 3.0);
+        let s2 = if sigma > MIN_GRADIENT {
+            sigma / (factor_s2 * rho_8_3)
+        } else {
+            0.0
+        };
+
+        let p = s2;
+        let denom_mu = 1.0 + self.alpha * p;
+        let mu = self.mu_ge + (self.mu_pbe - self.mu_ge) * self.alpha * p / denom_mu;
+        let dmu_dp = (self.mu_pbe - self.mu_ge) * self.alpha / (denom_mu * denom_mu);
+
+        let g = mu * p;
+        let dg_dp = dmu_dp * p + mu;
+
+        let denom_f = self.kappa + g;
+        let fx = 1.0 + self.kappa * g / denom_f;
+        let dfx_dp = (self.kappa / denom_f).powi(2) * dg_dp;
+
+        let zk = eps_x0 * fx;
+        let ds2_dsigma = 1.0 / (factor_s2 * rho_8_3);
+        let vsigma = rho * eps_x0 * dfx_dp * ds2_dsigma;
+        let vrho = eps_x0 * (FOUR_THIRDS * fx - (8.0 / 3.0) * s2 * dfx_dp);
+
+        (zk, vrho, vsigma)
+    }
+}
+
+impl Functional for PbeintExchange {
+    #[inline(always)]
+    fn info(&self) -> &FunctionalInfo {
+        &PBEINT_X_INFO
+    }
+
+    #[inline(always)]
+    fn spin(&self) -> Spin {
+        self.spin
+    }
+}
+
+impl GgaFunctional for PbeintExchange {
+    fn eval_exc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: &mut [f64]) {
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let (z, _, _) = self.eval_point_unpolarized(rho[i], sigma[i]);
+                    zk[i] = z;
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    let sa = sigma[3 * i];
+                    let sb = sigma[3 * i + 2];
+                    let rtot = ra + rb;
+
+                    if rtot > MIN_DENSITY {
+                        let (za, _, _) = self.eval_point_unpolarized(2.0 * ra, 4.0 * sa);
+                        let (zb, _, _) = self.eval_point_unpolarized(2.0 * rb, 4.0 * sb);
+                        zk[i] = (ra * za + rb * zb) / rtot;
+                    } else {
+                        zk[i] = 0.0;
+                    }
+                }
+            }
+        }
+    }
+
+    fn eval_exc_vxc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        mut zk: Option<&mut [f64]>,
+        mut vrho: Option<&mut [f64]>,
+        mut vsigma: Option<&mut [f64]>,
+    ) {
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let (z, vr, vs) = self.eval_point_unpolarized(rho[i], sigma[i]);
+                    if let Some(ref mut z_out) = zk {
+                        z_out[i] = z;
+                    }
+                    if let Some(ref mut vr_out) = vrho {
+                        vr_out[i] = vr;
+                    }
+                    if let Some(ref mut vs_out) = vsigma {
+                        vs_out[i] = vs;
+                    }
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    let sa = sigma[3 * i];
+                    let sb = sigma[3 * i + 2];
+                    let rtot = ra + rb;
+
+                    if rtot > MIN_DENSITY {
+                        let (za, vra, vsa) = self.eval_point_unpolarized(2.0 * ra, 4.0 * sa);
+                        let (zb, vrb, vsb) = self.eval_point_unpolarized(2.0 * rb, 4.0 * sb);
+
+                        if let Some(ref mut z_out) = zk {
+                            z_out[i] = (ra * za + rb * zb) / rtot;
+                        }
+                        if let Some(ref mut vr_out) = vrho {
+                            vr_out[2 * i] = vra;
+                            vr_out[2 * i + 1] = vrb;
+                        }
+                        if let Some(ref mut vs_out) = vsigma {
+                            vs_out[3 * i] = 2.0 * vsa;
+                            vs_out[3 * i + 1] = 0.0;
+                            vs_out[3 * i + 2] = 2.0 * vsb;
+                        }
+                    } else {
+                        if let Some(ref mut z_out) = zk {
+                            z_out[i] = 0.0;
+                        }
+                        if let Some(ref mut vr_out) = vrho {
+                            vr_out[2 * i] = 0.0;
+                            vr_out[2 * i + 1] = 0.0;
+                        }
+                        if let Some(ref mut vs_out) = vsigma {
+                            vs_out[3 * i] = 0.0;
+                            vs_out[3 * i + 1] = 0.0;
+                            vs_out[3 * i + 2] = 0.0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn eval_fxc(
+        &self,
+        _np: usize,
+        _rho: &[f64],
+        _sigma: &[f64],
+        _v2rho2: Option<&mut [f64]>,
+        _v2rhosigma: Option<&mut [f64]>,
+        _v2sigma2: Option<&mut [f64]>,
+    ) {
     }
 }
