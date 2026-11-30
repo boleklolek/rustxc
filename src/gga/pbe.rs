@@ -26,6 +26,23 @@ pub static PBE_X_INFO: FunctionalInfo = FunctionalInfo {
     doi: &["10.1103/PhysRevLett.77.3865"],
 };
 
+pub static PBESOL_X_INFO: FunctionalInfo = FunctionalInfo {
+    id: 116,
+    codename: "XC_GGA_X_PBE_SOL",
+    name: "Perdew et al. 2008 (PBEsol exchange)",
+    family: Family::Gga,
+    kind: Kind::Exchange,
+    flags: DerivativeFlags {
+        exc: true,
+        vxc: true,
+        fxc: false,
+        kxc: false,
+        lxc: false,
+    },
+    references: &["J. P. Perdew et al., Phys. Rev. Lett. 100, 136406 (2008)"],
+    doi: &["10.1103/PhysRevLett.100.136406"],
+};
+
 #[derive(Debug, Clone)]
 pub struct PbeExchange {
     spin: Spin,
@@ -46,6 +63,15 @@ impl PbeExchange {
     /// Creates PBE exchange with custom parameters (e.g. revPBE with $\kappa = 1.245$, or PBEsol with $\mu = 10/81$)
     pub fn with_params(spin: Spin, kappa: f64, mu: f64) -> Self {
         Self { spin, kappa, mu }
+    }
+
+    /// Creates PBEsol exchange ($\mu = 10/81, \kappa = 0.804$)
+    pub fn new_pbesol(spin: Spin) -> Self {
+        Self {
+            spin,
+            kappa: 0.804,
+            mu: 10.0 / 81.0,
+        }
     }
 
     #[inline(always)]

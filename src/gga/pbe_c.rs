@@ -27,6 +27,23 @@ pub static PBE_C_INFO: FunctionalInfo = FunctionalInfo {
     doi: &["10.1103/PhysRevLett.77.3865"],
 };
 
+pub static PBESOL_C_INFO: FunctionalInfo = FunctionalInfo {
+    id: 133,
+    codename: "XC_GGA_C_PBE_SOL",
+    name: "Perdew et al. 2008 (PBEsol correlation)",
+    family: Family::Gga,
+    kind: Kind::Correlation,
+    flags: DerivativeFlags {
+        exc: true,
+        vxc: true,
+        fxc: false,
+        kxc: false,
+        lxc: false,
+    },
+    references: &["J. P. Perdew et al., Phys. Rev. Lett. 100, 136406 (2008)"],
+    doi: &["10.1103/PhysRevLett.100.136406"],
+};
+
 #[derive(Debug, Clone)]
 pub struct PbeCorrelation {
     spin: Spin,
@@ -56,6 +73,11 @@ impl PbeCorrelation {
             gamma,
             pw92: Pw92Correlation::new(spin),
         }
+    }
+
+    /// Creates PBEsol correlation ($\beta = 0.046$)
+    pub fn new_pbesol(spin: Spin) -> Self {
+        Self::with_params(spin, 0.046)
     }
 
     #[inline(always)]

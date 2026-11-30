@@ -22,14 +22,22 @@
 | ID | Nombre | Familia | Tipo | Derivadas | Referencia |
 |---|---|---|---|---|---|
 | 1 | `XC_LDA_X` (Slater) | LDA | Intercambio | $\epsilon, v_\rho, v_{2\rho2}$ | Dirac (1930), Slater (1951) |
+| 7 | `XC_LDA_C_VWN` (VWN5) | LDA | Correlación | $\epsilon, v_\rho$ | Vosko, Wilk & Nusair (1980) |
+| 8 | `XC_LDA_C_VWN_RPA` (VWN-RPA) | LDA | Correlación | $\epsilon, v_\rho$ | Vosko, Wilk & Nusair (1980) |
 | 12 | `XC_LDA_C_PW` (PW92) | LDA | Correlación | $\epsilon, v_\rho$ | Perdew & Wang (1992) |
 | 101 | `XC_GGA_X_PBE` (PBE Exchange) | GGA | Intercambio | $\epsilon, v_\rho, v_\sigma$ | Perdew, Burke & Ernzerhof (1996) |
 | 106 | `XC_GGA_X_B88` (Becke 88) | GGA | Intercambio | $\epsilon, v_\rho, v_\sigma$ | Becke (1988) |
+| 116 | `XC_GGA_X_PBE_SOL` (PBEsol Exchange) | GGA | Intercambio | $\epsilon, v_\rho, v_\sigma$ | Perdew et al. (2008) |
 | 130 | `XC_GGA_C_PBE` (PBE Correlation) | GGA | Correlación | $\epsilon, v_\rho, v_\sigma$ | Perdew, Burke & Ernzerhof (1996) |
 | 131 | `XC_GGA_C_LYP` (LYP Correlation) | GGA | Correlación | $\epsilon, v_\rho, v_\sigma$ | Lee, Yang & Parr (1988) |
+| 133 | `XC_GGA_C_PBE_SOL` (PBEsol Correlation) | GGA | Correlación | $\epsilon, v_\rho, v_\sigma$ | Perdew et al. (2008) |
 | 402 | `XC_HYB_GGA_XC_B3LYP` (B3LYP) | Hyb-GGA | XC ($a_x = 0.20$) | $\epsilon, v_\rho, v_\sigma$ | Stephens et al. (1994) |
 | 406 | `XC_HYB_GGA_XC_PBEH` (PBE0 / PBEh) | Hyb-GGA | XC ($a_x = 0.25$) | $\epsilon, v_\rho, v_\sigma$ | Ernzerhof & Scuseria (1999) |
 | 497 | `XC_MGGA_X_R2SCAN` (r2SCAN Exchange) | meta-GGA | Intercambio | $\epsilon, v_\rho, v_\sigma, v_\tau$ | Furness et al. (2020) |
+
+## Compatibilidad Drop-In C-ABI (`xc.h`)
+
+`rustxc` expone la interfaz binaria C (FFI) estándar de LibXC en [src/ffi.rs](src/ffi.rs) (`xc_func_init`, `xc_func_end`, `xc_lda_exc_vxc`, `xc_gga_exc_vxc`, `xc_mgga_exc_vxc`), lo que permite compilar `rustxc` como biblioteca dinámica (`cdylib`, `librustxc.so`) y reemplazar directamente a `libxc.so` en paquetes como **PySCF**, **GPAW**, **Quantum ESPRESSO**, **CP2K** u **Octopus** sin modificar su código fuente C/Fortran/Python.
 
 ## Motor de Autodiferenciación Genérica (Dual Numbers)
 

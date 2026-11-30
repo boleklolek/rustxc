@@ -5,6 +5,7 @@
 
 pub mod autodiff;
 pub mod constants;
+pub mod ffi;
 pub mod gga;
 pub mod hybrids;
 pub mod lda;
