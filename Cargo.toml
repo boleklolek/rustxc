@@ -22,3 +22,13 @@ approx = "0.5"
 default = ["parallel"]
 parallel = ["dep:rayon"]
 serde = ["dep:serde"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

@@ -2,13 +2,13 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::os::raw::{c_double, c_int};
+use std::os::raw::{c_char, c_double, c_int};
 use std::slice;
 
 use crate::registry::{create_functional, FunctionalInstance};
 use crate::types::Spin;
 
-/// Opaque wrapper structure compatible with LibXC's `xc_func_type`
+/// Opaque wrapper structure compatible with LibXC's `xc_func_type` pointer handles
 #[repr(C)]
 pub struct XcFuncType {
     pub functional_id: c_int,
@@ -19,7 +19,35 @@ pub struct XcFuncType {
 pub const XC_UNPOLARIZED: c_int = 1;
 pub const XC_POLARIZED: c_int = 2;
 
+/// Allocates an uninitialized functional handle
+///
+/// # Safety
+/// The returned pointer must be freed with `xc_func_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_alloc() -> *mut XcFuncType {
+    Box::into_raw(Box::new(XcFuncType {
+        functional_id: 0,
+        spin: 0,
+        instance: std::ptr::null_mut(),
+    }))
+}
+
+/// Frees an allocated functional handle and its resources
+///
+/// # Safety
+/// `p` must be a valid pointer returned by `xc_func_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_free(p: *mut XcFuncType) {
+    if !p.is_null() {
+        xc_func_end(p);
+        let _ = Box::from_raw(p);
+    }
+}
+
 /// Initializes a functional given its LibXC ID and spin mode
+///
+/// # Safety
+/// `p` must point to valid, allocated `XcFuncType` memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_init(
     p: *mut XcFuncType,
@@ -49,6 +77,9 @@ pub unsafe extern "C" fn xc_func_init(
 }
 
 /// Frees resources associated with an initialized functional
+///
+/// # Safety
+/// `p` must point to valid `XcFuncType` memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_end(p: *mut XcFuncType) {
     if !p.is_null() && !(*p).instance.is_null() {
@@ -58,6 +89,9 @@ pub unsafe extern "C" fn xc_func_end(p: *mut XcFuncType) {
 }
 
 /// Evaluates LDA energy density $\epsilon$
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_lda_exc(
     p: *const XcFuncType,
@@ -70,15 +104,37 @@ pub unsafe extern "C" fn xc_lda_exc(
     }
 
     let instance = &*(*p).instance;
-    if let FunctionalInstance::Lda(func) = instance {
-        let channels = func.spin().channels();
-        let rho_slice = slice::from_raw_parts(rho, np * channels);
-        let zk_slice = slice::from_raw_parts_mut(zk, np);
-        func.eval_exc(np, rho_slice, zk_slice);
+    match instance {
+        FunctionalInstance::Lda(func) => {
+            let channels = func.spin().channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let zk_slice = slice::from_raw_parts_mut(zk, np);
+            func.eval_exc(np, rho_slice, zk_slice);
+        }
+        FunctionalInstance::Gga(func) => {
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let dummy_sigma = vec![0.0; np * s_channels];
+            let zk_slice = slice::from_raw_parts_mut(zk, np);
+            func.eval_exc(np, rho_slice, &dummy_sigma, zk_slice);
+        }
+        FunctionalInstance::Mgga(func) => {
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let dummy_sigma = vec![0.0; np * s_channels];
+            let dummy_tau = vec![0.0; np * channels];
+            let zk_slice = slice::from_raw_parts_mut(zk, np);
+            func.eval_exc(np, rho_slice, &dummy_sigma, None, &dummy_tau, zk_slice);
+        }
     }
 }
 
 /// Evaluates LDA energy density and potential
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_lda_exc_vxc(
     p: *const XcFuncType,
@@ -92,16 +148,51 @@ pub unsafe extern "C" fn xc_lda_exc_vxc(
     }
 
     let instance = &*(*p).instance;
-    if let FunctionalInstance::Lda(func) = instance {
-        let channels = func.spin().channels();
-        let rho_slice = slice::from_raw_parts(rho, np * channels);
-        let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
-        let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
-        func.eval_exc_vxc(np, rho_slice, zk_slice, vrho_slice);
+    match instance {
+        FunctionalInstance::Lda(func) => {
+            let channels = func.spin().channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            func.eval_exc_vxc(np, rho_slice, zk_slice, vrho_slice);
+        }
+        FunctionalInstance::Gga(func) => {
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let dummy_sigma = vec![0.0; np * s_channels];
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            func.eval_exc_vxc(np, rho_slice, &dummy_sigma, zk_slice, vrho_slice, None);
+        }
+        FunctionalInstance::Mgga(func) => {
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let dummy_sigma = vec![0.0; np * s_channels];
+            let dummy_tau = vec![0.0; np * channels];
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            func.eval_exc_vxc(
+                np,
+                rho_slice,
+                &dummy_sigma,
+                None,
+                &dummy_tau,
+                zk_slice,
+                vrho_slice,
+                None,
+                None,
+                None,
+            );
+        }
     }
 }
 
 /// Evaluates GGA energy density $\epsilon$
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_gga_exc(
     p: *const XcFuncType,
@@ -110,22 +201,44 @@ pub unsafe extern "C" fn xc_gga_exc(
     sigma: *const c_double,
     zk: *mut c_double,
 ) {
-    if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || zk.is_null() {
+    if p.is_null() || (*p).instance.is_null() || rho.is_null() || zk.is_null() {
         return;
     }
 
     let instance = &*(*p).instance;
-    if let FunctionalInstance::Gga(func) = instance {
-        let channels = func.spin().channels();
-        let s_channels = func.spin().sigma_channels();
-        let rho_slice = slice::from_raw_parts(rho, np * channels);
-        let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
-        let zk_slice = slice::from_raw_parts_mut(zk, np);
-        func.eval_exc(np, rho_slice, sigma_slice, zk_slice);
+    match instance {
+        FunctionalInstance::Gga(func) => {
+            if sigma.is_null() { return; }
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
+            let zk_slice = slice::from_raw_parts_mut(zk, np);
+            func.eval_exc(np, rho_slice, sigma_slice, zk_slice);
+        }
+        FunctionalInstance::Lda(func) => {
+            let channels = func.spin().channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let zk_slice = slice::from_raw_parts_mut(zk, np);
+            func.eval_exc(np, rho_slice, zk_slice);
+        }
+        FunctionalInstance::Mgga(func) => {
+            if sigma.is_null() { return; }
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
+            let dummy_tau = vec![0.0; np * channels];
+            let zk_slice = slice::from_raw_parts_mut(zk, np);
+            func.eval_exc(np, rho_slice, sigma_slice, None, &dummy_tau, zk_slice);
+        }
     }
 }
 
 /// Evaluates GGA energy density and potentials $v_\rho, v_\sigma$
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_gga_exc_vxc(
     p: *const XcFuncType,
@@ -136,27 +249,146 @@ pub unsafe extern "C" fn xc_gga_exc_vxc(
     vrho: *mut c_double,
     vsigma: *mut c_double,
 ) {
-    if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() {
+    if p.is_null() || (*p).instance.is_null() || rho.is_null() {
         return;
     }
 
     let instance = &*(*p).instance;
-    if let FunctionalInstance::Gga(func) = instance {
-        let channels = func.spin().channels();
-        let s_channels = func.spin().sigma_channels();
-        let rho_slice = slice::from_raw_parts(rho, np * channels);
-        let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
-        let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
-        let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
-        let vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
+    match instance {
+        FunctionalInstance::Gga(func) => {
+            if sigma.is_null() { return; }
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            let vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
+            func.eval_exc_vxc(np, rho_slice, sigma_slice, zk_slice, vrho_slice, vsigma_slice);
+        }
+        FunctionalInstance::Lda(func) => {
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            func.eval_exc_vxc(np, rho_slice, zk_slice, vrho_slice);
+            if !vsigma.is_null() {
+                let vsigma_slice = slice::from_raw_parts_mut(vsigma, np * s_channels);
+                vsigma_slice.fill(0.0);
+            }
+        }
+        FunctionalInstance::Mgga(func) => {
+            if sigma.is_null() { return; }
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
+            let dummy_tau = vec![0.0; np * channels];
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            let vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
+            func.eval_exc_vxc(
+                np,
+                rho_slice,
+                sigma_slice,
+                None,
+                &dummy_tau,
+                zk_slice,
+                vrho_slice,
+                vsigma_slice,
+                None,
+                None,
+            );
+        }
+    }
+}
 
-        func.eval_exc_vxc(np, rho_slice, sigma_slice, zk_slice, vrho_slice, vsigma_slice);
+/// Evaluates meta-GGA energy density and potentials $v_\rho, v_\sigma, v_\tau$
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_mgga_exc_vxc(
+    p: *const XcFuncType,
+    np: usize,
+    rho: *const c_double,
+    sigma: *const c_double,
+    lapl: *const c_double,
+    tau: *const c_double,
+    zk: *mut c_double,
+    vrho: *mut c_double,
+    vsigma: *mut c_double,
+    vlapl: *mut c_double,
+    vtau: *mut c_double,
+) {
+    if p.is_null() || (*p).instance.is_null() || rho.is_null() {
+        return;
+    }
+
+    let instance = &*(*p).instance;
+    match instance {
+        FunctionalInstance::Mgga(func) => {
+            if sigma.is_null() || tau.is_null() { return; }
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
+            let tau_slice = slice::from_raw_parts(tau, np * channels);
+            let lapl_slice = if !lapl.is_null() { Some(slice::from_raw_parts(lapl, np * channels)) } else { None };
+
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            let vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
+            let vlapl_slice = if !vlapl.is_null() { Some(slice::from_raw_parts_mut(vlapl, np * channels)) } else { None };
+            let vtau_slice = if !vtau.is_null() { Some(slice::from_raw_parts_mut(vtau, np * channels)) } else { None };
+
+            func.eval_exc_vxc(
+                np,
+                rho_slice,
+                sigma_slice,
+                lapl_slice,
+                tau_slice,
+                zk_slice,
+                vrho_slice,
+                vsigma_slice,
+                vlapl_slice,
+                vtau_slice,
+            );
+        }
+        FunctionalInstance::Gga(func) => {
+            if sigma.is_null() { return; }
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            let vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
+            func.eval_exc_vxc(np, rho_slice, sigma_slice, zk_slice, vrho_slice, vsigma_slice);
+            if !vlapl.is_null() { slice::from_raw_parts_mut(vlapl, np * channels).fill(0.0); }
+            if !vtau.is_null() { slice::from_raw_parts_mut(vtau, np * channels).fill(0.0); }
+        }
+        FunctionalInstance::Lda(func) => {
+            let channels = func.spin().channels();
+            let s_channels = func.spin().sigma_channels();
+            let rho_slice = slice::from_raw_parts(rho, np * channels);
+            let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+            let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+            func.eval_exc_vxc(np, rho_slice, zk_slice, vrho_slice);
+            if !vsigma.is_null() { slice::from_raw_parts_mut(vsigma, np * s_channels).fill(0.0); }
+            if !vlapl.is_null() { slice::from_raw_parts_mut(vlapl, np * channels).fill(0.0); }
+            if !vtau.is_null() { slice::from_raw_parts_mut(vtau, np * channels).fill(0.0); }
+        }
     }
 }
 
 /// Returns the LibXC functional number from its name
+///
+/// # Safety
+/// `name` must be a null-terminated C string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xc_functional_get_number(name: *const std::os::raw::c_char) -> c_int {
+pub unsafe extern "C" fn xc_functional_get_number(name: *const c_char) -> c_int {
     if name.is_null() {
         return -1;
     }
@@ -171,6 +403,9 @@ pub unsafe extern "C" fn xc_functional_get_number(name: *const std::os::raw::c_c
 }
 
 /// Returns the family and relative number for a given functional ID
+///
+/// # Safety
+/// Pointers must point to valid `c_int` memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_family_from_id(
     id: c_int,
@@ -191,7 +426,117 @@ pub unsafe extern "C" fn xc_family_from_id(
     }
 }
 
+/// Returns exact Hartree-Fock exchange fraction for hybrids
+///
+/// # Safety
+/// `p` must point to valid initialized functional.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_hyb_exx_coef(p: *const XcFuncType) -> c_double {
+    if p.is_null() { return 0.0; }
+    let id = (*p).functional_id;
+    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
+        recipe.cam_alpha
+    } else {
+        0.0
+    }
+}
+
+/// Returns Coulomb-attenuated parameters (omega, alpha, beta)
+///
+/// # Safety
+/// Pointers must be valid or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_hyb_cam_coef(
+    p: *const XcFuncType,
+    omega: *mut c_double,
+    alpha: *mut c_double,
+    beta: *mut c_double,
+) {
+    if p.is_null() { return; }
+    let id = (*p).functional_id;
+    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
+        if !omega.is_null() { *omega = recipe.cam_omega; }
+        if !alpha.is_null() { *alpha = recipe.cam_alpha; }
+        if !beta.is_null() { *beta = recipe.cam_beta; }
+    } else {
+        if !omega.is_null() { *omega = 0.0; }
+        if !alpha.is_null() { *alpha = 0.0; }
+        if !beta.is_null() { *beta = 0.0; }
+    }
+}
+
+/// Returns non-local correlation parameters (nlc_b, nlc_C)
+///
+/// # Safety
+/// Pointers must be valid or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_nlc_coef(
+    p: *const XcFuncType,
+    nlc_b: *mut c_double,
+    nlc_c: *mut c_double,
+) {
+    if p.is_null() { return; }
+    let id = (*p).functional_id;
+    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
+        if !nlc_b.is_null() { *nlc_b = recipe.nlc_b; }
+        if !nlc_c.is_null() { *nlc_c = recipe.nlc_c; }
+    } else {
+        if !nlc_b.is_null() { *nlc_b = 0.0; }
+        if !nlc_c.is_null() { *nlc_c = 0.0; }
+    }
+}
+
+/// Returns the number of auxiliary functions in a mixed functional (0 if atomic)
+///
+/// # Safety
+/// `p` must point to valid initialized functional.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_num_aux_funcs(p: *const XcFuncType) -> c_int {
+    if p.is_null() { return 0; }
+    let id = (*p).functional_id;
+    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
+        recipe.components.len() as c_int
+    } else {
+        0
+    }
+}
+
+/// Copies auxiliary functional IDs for a mixed functional into buffer
+///
+/// # Safety
+/// `ids` must point to buffer of size at least `xc_num_aux_funcs`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_aux_func_ids(p: *const XcFuncType, ids: *mut c_int) {
+    if p.is_null() || ids.is_null() { return; }
+    let id = (*p).functional_id;
+    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
+        let slice = slice::from_raw_parts_mut(ids, recipe.components.len());
+        for (i, comp) in recipe.components.iter().enumerate() {
+            slice[i] = comp.id;
+        }
+    }
+}
+
+/// Copies auxiliary mixing weights into buffer
+///
+/// # Safety
+/// `weights` must point to buffer of size at least `xc_num_aux_funcs`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_aux_func_weights(p: *const XcFuncType, weights: *mut c_double) {
+    if p.is_null() || weights.is_null() { return; }
+    let id = (*p).functional_id;
+    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
+        let slice = slice::from_raw_parts_mut(weights, recipe.components.len());
+        for (i, comp) in recipe.components.iter().enumerate() {
+            slice[i] = comp.weight;
+        }
+    }
+}
+
 /// Returns the library version (major, minor, micro)
+///
+/// # Safety
+/// Pointers must point to valid `c_int` memory or be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_version(
     major: *mut c_int,
@@ -206,54 +551,5 @@ pub unsafe extern "C" fn xc_version(
     }
     if !micro.is_null() {
         *micro = 2;
-    }
-}
-
-/// Evaluates meta-GGA energy density and potentials $v_\rho, v_\sigma, v_\tau$
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xc_mgga_exc_vxc(
-    p: *const XcFuncType,
-    np: usize,
-    rho: *const c_double,
-    sigma: *const c_double,
-    lapl: *const c_double,
-    tau: *const c_double,
-    zk: *mut c_double,
-    vrho: *mut c_double,
-    vsigma: *mut c_double,
-    vlapl: *mut c_double,
-    vtau: *mut c_double,
-) {
-    if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || tau.is_null() {
-        return;
-    }
-
-    let instance = &*(*p).instance;
-    if let FunctionalInstance::Mgga(func) = instance {
-        let channels = func.spin().channels();
-        let s_channels = func.spin().sigma_channels();
-        let rho_slice = slice::from_raw_parts(rho, np * channels);
-        let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
-        let tau_slice = slice::from_raw_parts(tau, np * channels);
-        let lapl_slice = if !lapl.is_null() { Some(slice::from_raw_parts(lapl, np * channels)) } else { None };
-
-        let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
-        let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
-        let vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
-        let vlapl_slice = if !vlapl.is_null() { Some(slice::from_raw_parts_mut(vlapl, np * channels)) } else { None };
-        let vtau_slice = if !vtau.is_null() { Some(slice::from_raw_parts_mut(vtau, np * channels)) } else { None };
-
-        func.eval_exc_vxc(
-            np,
-            rho_slice,
-            sigma_slice,
-            lapl_slice,
-            tau_slice,
-            zk_slice,
-            vrho_slice,
-            vsigma_slice,
-            vlapl_slice,
-            vtau_slice,
-        );
     }
 }

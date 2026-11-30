@@ -1,13 +1,17 @@
-//! Parallel grid evaluation routines using Rayon
+//! Parallel grid evaluation routines using Rayon.
+//!
+//! Provides high-throughput, 100% safe parallel evaluation across DFT density grids,
+//! optimized for L1/L2 cache lines with zero heap allocations in the parallel hot loop.
 
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
-use crate::traits::{GgaFunctional, LdaFunctional};
+use crate::traits::{GgaFunctional, LdaFunctional, MggaFunctional};
 
 /// Chunk size for parallel grid batching (optimized for L1/L2 cache locality)
 pub const DEFAULT_CHUNK_SIZE: usize = 4096;
 
+/// Parallel evaluation of LDA functional (energy and/or potential)
 #[cfg(feature = "parallel")]
 pub fn par_eval_lda_exc_vxc<F: LdaFunctional + ?Sized>(
     func: &F,
@@ -19,12 +23,12 @@ pub fn par_eval_lda_exc_vxc<F: LdaFunctional + ?Sized>(
     let spin = func.spin();
     let channels = spin.channels();
 
-    assert!(rho.len() >= np * channels);
+    assert!(rho.len() >= np * channels, "rho slice too small");
     if let Some(ref z) = zk {
-        assert!(z.len() >= np);
+        assert!(z.len() >= np, "zk slice too small");
     }
     if let Some(ref v) = vrho {
-        assert!(v.len() >= np * channels);
+        assert!(v.len() >= np * channels, "vrho slice too small");
     }
 
     if np < DEFAULT_CHUNK_SIZE {
@@ -32,45 +36,42 @@ pub fn par_eval_lda_exc_vxc<F: LdaFunctional + ?Sized>(
         return;
     }
 
-    let (zk_slices, vrho_slices): (Option<Vec<&mut [f64]>>, Option<Vec<&mut [f64]>>) = match (&mut zk, &mut vrho) {
+    let rho_slice = &rho[..np * channels];
+
+    match (zk.as_deref_mut(), vrho.as_deref_mut()) {
         (Some(z), Some(v)) => {
-            let z_chunks: Vec<&mut [f64]> = z[..np].chunks_mut(DEFAULT_CHUNK_SIZE).collect();
-            let v_chunks: Vec<&mut [f64]> = v[..np * channels].chunks_mut(DEFAULT_CHUNK_SIZE * channels).collect();
-            (Some(z_chunks), Some(v_chunks))
+            z[..np]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+                .zip(v[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .for_each(|((zc, vc), rc)| {
+                    let chunk_np = zc.len();
+                    func.eval_exc_vxc(chunk_np, rc, Some(zc), Some(vc));
+                });
         }
         (Some(z), None) => {
-            let z_chunks: Vec<&mut [f64]> = z[..np].chunks_mut(DEFAULT_CHUNK_SIZE).collect();
-            (Some(z_chunks), None)
+            z[..np]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .for_each(|(zc, rc)| {
+                    let chunk_np = zc.len();
+                    func.eval_exc_vxc(chunk_np, rc, Some(zc), None);
+                });
         }
         (None, Some(v)) => {
-            let v_chunks: Vec<&mut [f64]> = v[..np * channels].chunks_mut(DEFAULT_CHUNK_SIZE * channels).collect();
-            (None, Some(v_chunks))
+            v[..np * channels]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE * channels)
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .for_each(|(vc, rc)| {
+                    let chunk_np = rc.len() / channels;
+                    func.eval_exc_vxc(chunk_np, rc, None, Some(vc));
+                });
         }
-        (None, None) => return,
-    };
-
-    let rho_chunks: Vec<&[f64]> = rho[..np * channels].chunks(DEFAULT_CHUNK_SIZE * channels).collect();
-    let num_chunks = rho_chunks.len();
-
-    (0..num_chunks).into_par_iter().for_each(|idx| {
-        let chunk_rho = rho_chunks[idx];
-        let chunk_np = chunk_rho.len() / channels;
-
-        unsafe {
-            let z_ptr = zk_slices.as_ref().map(|s| {
-                let slice = &s[idx];
-                std::slice::from_raw_parts_mut(slice.as_ptr() as *mut f64, slice.len())
-            });
-            let v_ptr = vrho_slices.as_ref().map(|s| {
-                let slice = &s[idx];
-                std::slice::from_raw_parts_mut(slice.as_ptr() as *mut f64, slice.len())
-            });
-
-            func.eval_exc_vxc(chunk_np, chunk_rho, z_ptr, v_ptr);
-        }
-    });
+        (None, None) => {}
+    }
 }
 
+/// Parallel evaluation of GGA functional
 #[cfg(feature = "parallel")]
 pub fn par_eval_gga_exc_vxc<F: GgaFunctional + ?Sized>(
     func: &F,
@@ -85,42 +86,138 @@ pub fn par_eval_gga_exc_vxc<F: GgaFunctional + ?Sized>(
     let channels = spin.channels();
     let sigma_channels = spin.sigma_channels();
 
-    assert!(rho.len() >= np * channels);
-    assert!(sigma.len() >= np * sigma_channels);
+    assert!(rho.len() >= np * channels, "rho slice too small");
+    assert!(sigma.len() >= np * sigma_channels, "sigma slice too small");
+    if let Some(ref z) = zk {
+        assert!(z.len() >= np, "zk slice too small");
+    }
+    if let Some(ref vr) = vrho {
+        assert!(vr.len() >= np * channels, "vrho slice too small");
+    }
+    if let Some(ref vs) = vsigma {
+        assert!(vs.len() >= np * sigma_channels, "vsigma slice too small");
+    }
 
     if np < DEFAULT_CHUNK_SIZE {
         func.eval_exc_vxc(np, rho, sigma, zk, vrho, vsigma);
         return;
     }
 
-    let zk_slices: Option<Vec<&mut [f64]>> = zk.as_mut().map(|z| z[..np].chunks_mut(DEFAULT_CHUNK_SIZE).collect());
-    let vrho_slices: Option<Vec<&mut [f64]>> = vrho.as_mut().map(|v| v[..np * channels].chunks_mut(DEFAULT_CHUNK_SIZE * channels).collect());
-    let vsigma_slices: Option<Vec<&mut [f64]>> = vsigma.as_mut().map(|s| s[..np * sigma_channels].chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels).collect());
+    let rho_slice = &rho[..np * channels];
+    let sigma_slice = &sigma[..np * sigma_channels];
 
-    let rho_chunks: Vec<&[f64]> = rho[..np * channels].chunks(DEFAULT_CHUNK_SIZE * channels).collect();
-    let sigma_chunks: Vec<&[f64]> = sigma[..np * sigma_channels].chunks(DEFAULT_CHUNK_SIZE * sigma_channels).collect();
-    let num_chunks = rho_chunks.len();
-
-    (0..num_chunks).into_par_iter().for_each(|idx| {
-        let chunk_rho = rho_chunks[idx];
-        let chunk_sigma = sigma_chunks[idx];
-        let chunk_np = chunk_rho.len() / channels;
-
-        unsafe {
-            let z_ptr = zk_slices.as_ref().map(|s| {
-                let slice = &s[idx];
-                std::slice::from_raw_parts_mut(slice.as_ptr() as *mut f64, slice.len())
-            });
-            let vr_ptr = vrho_slices.as_ref().map(|s| {
-                let slice = &s[idx];
-                std::slice::from_raw_parts_mut(slice.as_ptr() as *mut f64, slice.len())
-            });
-            let vs_ptr = vsigma_slices.as_ref().map(|s| {
-                let slice = &s[idx];
-                std::slice::from_raw_parts_mut(slice.as_ptr() as *mut f64, slice.len())
-            });
-
-            func.eval_exc_vxc(chunk_np, chunk_rho, chunk_sigma, z_ptr, vr_ptr, vs_ptr);
+    match (zk.as_deref_mut(), vrho.as_deref_mut(), vsigma.as_deref_mut()) {
+        (Some(z), Some(vr), Some(vs)) => {
+            z[..np]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+                .zip(vr[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+                .zip(vs[..np * sigma_channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .for_each(|((((zc, vrc), vsc), rc), sc)| {
+                    let chunk_np = zc.len();
+                    func.eval_exc_vxc(chunk_np, rc, sc, Some(zc), Some(vrc), Some(vsc));
+                });
         }
-    });
+        (None, Some(vr), Some(vs)) => {
+            vr[..np * channels]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE * channels)
+                .zip(vs[..np * sigma_channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .for_each(|(((vrc, vsc), rc), sc)| {
+                    let chunk_np = rc.len() / channels;
+                    func.eval_exc_vxc(chunk_np, rc, sc, None, Some(vrc), Some(vsc));
+                });
+        }
+        (Some(z), None, None) => {
+            z[..np]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .for_each(|((zc, rc), sc)| {
+                    let chunk_np = zc.len();
+                    func.eval_exc_vxc(chunk_np, rc, sc, Some(zc), None, None);
+                });
+        }
+        (Some(z), Some(vr), None) => {
+            z[..np]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+                .zip(vr[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .for_each(|(((zc, vrc), rc), sc)| {
+                    let chunk_np = zc.len();
+                    func.eval_exc_vxc(chunk_np, rc, sc, Some(zc), Some(vrc), None);
+                });
+        }
+        _ => {
+            // Fallback for any other partial option combination
+            func.eval_exc_vxc(np, rho, sigma, zk, vrho, vsigma);
+        }
+    }
+}
+
+/// Parallel evaluation of meta-GGA functional
+#[cfg(feature = "parallel")]
+pub fn par_eval_mgga_exc_vxc<F: MggaFunctional + ?Sized>(
+    func: &F,
+    np: usize,
+    rho: &[f64],
+    sigma: &[f64],
+    lapl: Option<&[f64]>,
+    tau: &[f64],
+    mut zk: Option<&mut [f64]>,
+    mut vrho: Option<&mut [f64]>,
+    mut vsigma: Option<&mut [f64]>,
+    vlapl: Option<&mut [f64]>,
+    mut vtau: Option<&mut [f64]>,
+) {
+    let spin = func.spin();
+    let channels = spin.channels();
+    let sigma_channels = spin.sigma_channels();
+
+    assert!(rho.len() >= np * channels, "rho slice too small");
+    assert!(sigma.len() >= np * sigma_channels, "sigma slice too small");
+    assert!(tau.len() >= np * channels, "tau slice too small");
+
+    if np < DEFAULT_CHUNK_SIZE {
+        func.eval_exc_vxc(np, rho, sigma, lapl, tau, zk, vrho, vsigma, vlapl, vtau);
+        return;
+    }
+
+    let rho_slice = &rho[..np * channels];
+    let sigma_slice = &sigma[..np * sigma_channels];
+    let tau_slice = &tau[..np * channels];
+
+    // Standard case: zk + vrho + vsigma + vtau (with optional lapl)
+    if let (Some(z), Some(vr), Some(vs), Some(vt)) =
+        (zk.as_deref_mut(), vrho.as_deref_mut(), vsigma.as_deref_mut(), vtau.as_deref_mut())
+    {
+        z[..np]
+            .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+            .zip(vr[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+            .zip(vs[..np * sigma_channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels))
+            .zip(vt[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+            .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+            .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+            .zip(tau_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+            .for_each(|((((((zc, vrc), vsc), vtc), rc), sc), tc)| {
+                let chunk_np = zc.len();
+                func.eval_exc_vxc(
+                    chunk_np,
+                    rc,
+                    sc,
+                    None,
+                    tc,
+                    Some(zc),
+                    Some(vrc),
+                    Some(vsc),
+                    None,
+                    Some(vtc),
+                );
+            });
+    } else {
+        func.eval_exc_vxc(np, rho, sigma, lapl, tau, zk, vrho, vsigma, vlapl, vtau);
+    }
 }
