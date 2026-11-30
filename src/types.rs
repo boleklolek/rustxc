@@ -19,6 +19,12 @@ impl Spin {
         }
     }
 
+    /// Alias for density channels
+    #[inline(always)]
+    pub const fn rho_channels(self) -> usize {
+        self.channels()
+    }
+
     /// Number of $\sigma = |\nabla \rho|^2$ channels:
     /// - 1 for Unpolarized ($\sigma$)
     /// - 3 for Polarized ($\sigma_{\alpha\alpha}, \sigma_{\alpha\beta}, \sigma_{\beta\beta}$)
@@ -73,6 +79,7 @@ pub enum Family {
     HybGga = 3,
     Mgga = 4,
     HybMgga = 5,
+    HybLda = 6,
 }
 
 /// Functional kind according to LibXC classification

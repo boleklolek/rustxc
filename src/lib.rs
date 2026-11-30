@@ -11,6 +11,8 @@ pub mod gga;
 pub mod hybrids;
 pub mod lda;
 pub mod mgga;
+pub mod mixed;
+pub mod mixed_generated;
 pub mod parallel;
 pub mod registry;
 pub mod traits;

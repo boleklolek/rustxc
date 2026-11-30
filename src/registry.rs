@@ -53,6 +53,44 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_HYB_GGA_XC_HSE03 => Some(FunctionalInstance::Gga(Box::new(Hse06Hybrid::new_hse03(spin)))),
         ids::XC_MGGA_X_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanExchange::new(spin)))),
         ids::XC_MGGA_C_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanCorrelation::new(spin)))),
-        _ => None,
+        _ => {
+            if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
+                let info = get_info(id).cloned().expect("FunctionalInfo exists for all 702 functionals");
+
+                let mut components = Vec::with_capacity(recipe.components.len());
+                for spec in recipe.components {
+                    if let Some(comp_instance) = create_functional(spec.id, spin) {
+                        components.push((spec.weight, comp_instance));
+                    } else {
+                        return None;
+                    }
+                }
+
+                let mixed = crate::mixed::MixedFunctional::new(
+                    info,
+                    spin,
+                    recipe.cam_omega,
+                    recipe.cam_alpha,
+                    recipe.cam_beta,
+                    recipe.nlc_b,
+                    recipe.nlc_c,
+                    components,
+                );
+
+                match recipe.family {
+                    crate::types::Family::Lda | crate::types::Family::HybLda => {
+                        Some(FunctionalInstance::Lda(Box::new(mixed)))
+                    }
+                    crate::types::Family::Gga | crate::types::Family::HybGga => {
+                        Some(FunctionalInstance::Gga(Box::new(mixed)))
+                    }
+                    crate::types::Family::Mgga | crate::types::Family::HybMgga => {
+                        Some(FunctionalInstance::Mgga(Box::new(mixed)))
+                    }
+                }
+            } else {
+                None
+            }
+        }
     }
 }
