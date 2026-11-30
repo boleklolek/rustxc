@@ -55,10 +55,28 @@ impl Dual {
     }
 
     #[inline(always)]
+    pub fn ln_1p(self) -> Self {
+        Self {
+            val: self.val.ln_1p(),
+            der: self.der / (1.0 + self.val),
+        }
+    }
+
+    #[inline(always)]
     pub fn exp(self) -> Self {
         let e = self.val.exp();
         Self {
             val: e,
+            der: self.der * e,
+        }
+    }
+
+    #[inline(always)]
+    pub fn expm1(self) -> Self {
+        let e1 = self.val.exp_m1();
+        let e = self.val.exp();
+        Self {
+            val: e1,
             der: self.der * e,
         }
     }
@@ -80,6 +98,53 @@ impl Dual {
         Self {
             val: self.val.asinh(),
             der: self.der / (1.0 + self.val * self.val).sqrt(),
+        }
+    }
+
+    #[inline(always)]
+    pub fn erf(self) -> Self {
+        let val = libm::erf(self.val);
+        let der = (2.0 / std::f64::consts::PI.sqrt()) * (-self.val * self.val).exp() * self.der;
+        Self { val, der }
+    }
+
+    #[inline(always)]
+    pub fn erfc(self) -> Self {
+        let val = libm::erfc(self.val);
+        let der = -(2.0 / std::f64::consts::PI.sqrt()) * (-self.val * self.val).exp() * self.der;
+        Self { val, der }
+    }
+
+    #[inline(always)]
+    pub fn sin(self) -> Self {
+        Self {
+            val: self.val.sin(),
+            der: self.der * self.val.cos(),
+        }
+    }
+
+    #[inline(always)]
+    pub fn cos(self) -> Self {
+        Self {
+            val: self.val.cos(),
+            der: -self.der * self.val.sin(),
+        }
+    }
+
+    #[inline(always)]
+    pub fn tanh(self) -> Self {
+        let t = self.val.tanh();
+        Self {
+            val: t,
+            der: self.der * (1.0 - t * t),
+        }
+    }
+
+    #[inline(always)]
+    pub fn atan(self) -> Self {
+        Self {
+            val: self.val.atan(),
+            der: self.der / (1.0 + self.val * self.val),
         }
     }
 }

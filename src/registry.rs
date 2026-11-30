@@ -46,6 +46,12 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_GGA_X_MPW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new_mpw91(spin)))),
         ids::XC_GGA_X_PW91_MOD => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new_mod(spin)))),
         ids::XC_GGA_X_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new_pbesol(spin)))),
+        ids::XC_GGA_X_ITYH => Some(FunctionalInstance::Gga(Box::new(crate::gga::ItyhExchange::new(spin)))),
+        ids::XC_GGA_X_HJS_PBE => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_pbe(spin)))),
+        ids::XC_GGA_X_HJS_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_pbe_sol(spin)))),
+        ids::XC_GGA_X_HJS_B88 => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_b88(spin)))),
+        ids::XC_GGA_X_HJS_B97X => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_b97x(spin)))),
+        ids::XC_GGA_X_KT1 => Some(FunctionalInstance::Gga(Box::new(crate::gga::Kt1Exchange::new(spin)))),
         ids::XC_GGA_X_RPBE => Some(FunctionalInstance::Gga(Box::new(RpbeExchange::new(spin)))),
         ids::XC_GGA_C_PBE => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new(spin)))),
         ids::XC_GGA_C_P86 => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new(spin)))),
@@ -65,6 +71,7 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_HYB_GGA_XC_HSE03 => Some(FunctionalInstance::Gga(Box::new(Hse06Hybrid::new_hse03(spin)))),
         ids::XC_MGGA_X_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanExchange::new(spin)))),
         ids::XC_MGGA_C_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanCorrelation::new(spin)))),
+        ids::XC_MGGA_C_BC95 => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::Bc95Correlation::new(spin)))),
         _ => {
             if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
                 let info = get_info(id).cloned().expect("FunctionalInfo exists for all 702 functionals");

@@ -224,7 +224,7 @@ pub const PARAMS_RPW92: Pw92VariantParams = Pw92VariantParams {
 };
 
 #[inline(always)]
-fn g_pw92(rs: f64, p: &Pw92ComponentParams) -> f64 {
+pub fn g_pw92(rs: f64, p: &Pw92ComponentParams) -> f64 {
     let rs12 = rs.sqrt();
     let rs32 = rs * rs12;
     let rs_pp = if p.pp == 1.0 {
@@ -237,7 +237,7 @@ fn g_pw92(rs: f64, p: &Pw92ComponentParams) -> f64 {
 }
 
 #[inline(always)]
-fn g_pw92_with_deriv(rs: f64, p: &Pw92ComponentParams) -> (f64, f64) {
+pub fn g_pw92_with_deriv(rs: f64, p: &Pw92ComponentParams) -> (f64, f64) {
     let rs12 = rs.sqrt();
     let rs32 = rs * rs12;
     let (rs_pp, d_rs_pp) = if p.pp == 1.0 {

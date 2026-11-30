@@ -12,6 +12,7 @@ categories = ["science"]
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+libm = "0.2.16"
 rayon = { version = "1.10", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 
