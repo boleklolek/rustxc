@@ -154,6 +154,61 @@ pub unsafe extern "C" fn xc_gga_exc_vxc(
     }
 }
 
+/// Returns the LibXC functional number from its name
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_functional_get_number(name: *const std::os::raw::c_char) -> c_int {
+    if name.is_null() {
+        return -1;
+    }
+    let c_str = match std::ffi::CStr::from_ptr(name).to_str() {
+        Ok(s) => s,
+        Err(_) => return -1,
+    };
+    match crate::catalog_generated::lookup_info_by_name(c_str) {
+        Some(info) => info.id,
+        None => -1,
+    }
+}
+
+/// Returns the family and relative number for a given functional ID
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_family_from_id(
+    id: c_int,
+    family: *mut c_int,
+    number: *mut c_int,
+) -> c_int {
+    match crate::catalog_generated::lookup_info_by_id(id) {
+        Some(info) => {
+            if !family.is_null() {
+                *family = info.family as c_int;
+            }
+            if !number.is_null() {
+                *number = info.id;
+            }
+            0
+        }
+        None => -1,
+    }
+}
+
+/// Returns the library version (major, minor, micro)
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_version(
+    major: *mut c_int,
+    minor: *mut c_int,
+    micro: *mut c_int,
+) {
+    if !major.is_null() {
+        *major = 7;
+    }
+    if !minor.is_null() {
+        *minor = 1;
+    }
+    if !micro.is_null() {
+        *micro = 2;
+    }
+}
+
 /// Evaluates meta-GGA energy density and potentials $v_\rho, v_\sigma, v_\tau$
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_mgga_exc_vxc(

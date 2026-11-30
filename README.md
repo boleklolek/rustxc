@@ -35,9 +35,28 @@
 | 406 | `XC_HYB_GGA_XC_PBEH` (PBE0 / PBEh) | Hyb-GGA | XC ($a_x = 0.25$) | $\epsilon, v_\rho, v_\sigma$ | Ernzerhof & Scuseria (1999) |
 | 497 | `XC_MGGA_X_R2SCAN` (r2SCAN Exchange) | meta-GGA | Intercambio | $\epsilon, v_\rho, v_\sigma, v_\tau$ | Furness et al. (2020) |
 
+## Cobertura Total del Catálogo de LibXC (702 Funcionales)
+
+`rustxc` incluye la base de datos completa de los **702 funcionales de LibXC 7.1.2** en [src/catalog_generated.rs](src/catalog_generated.rs):
+- Búsqueda $O(\log N)$ ultrarrápida por ID (`lookup_info_by_id`).
+- Búsqueda por codename o alias (`lookup_info_by_name`).
+- Clasificación completa por familias (LDA, GGA, Hyb-GGA, meta-GGA, Hyb-meta-GGA).
+- Tipos (Exchange, Correlation, Exchange-Correlation, Kinetic).
+- Metadatos bibliográficos (citas y enlaces DOI) integrados en binario sin dependencias de archivos externos.
+
 ## Compatibilidad Drop-In C-ABI (`xc.h`)
 
-`rustxc` expone la interfaz binaria C (FFI) estándar de LibXC en [src/ffi.rs](src/ffi.rs) (`xc_func_init`, `xc_func_end`, `xc_lda_exc_vxc`, `xc_gga_exc_vxc`, `xc_mgga_exc_vxc`), lo que permite compilar `rustxc` como biblioteca dinámica (`cdylib`, `librustxc.so`) y reemplazar directamente a `libxc.so` en paquetes como **PySCF**, **GPAW**, **Quantum ESPRESSO**, **CP2K** u **Octopus** sin modificar su código fuente C/Fortran/Python.
+`rustxc` expone la interfaz binaria C (FFI) estándar de LibXC en [src/ffi.rs](src/ffi.rs):
+- `xc_func_init(p, functional_id, spin)`
+- `xc_func_end(p)`
+- `xc_functional_get_number(name)`
+- `xc_family_from_id(id, &family, &number)`
+- `xc_version(&major, &minor, &micro)`
+- `xc_lda_exc`, `xc_lda_exc_vxc`
+- `xc_gga_exc`, `xc_gga_exc_vxc`
+- `xc_mgga_exc_vxc`
+
+Esto permite compilar `rustxc` como biblioteca dinámica (`librustxc.so` / `libxc.so`) y reemplazar directamente a `libxc.so` en paquetes como **PySCF**, **GPAW**, **Quantum ESPRESSO**, **CP2K** u **Octopus** sin modificar su código fuente C/Fortran/Python.
 
 ## Motor de Autodiferenciación Genérica (Dual Numbers)
 

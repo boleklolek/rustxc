@@ -57,3 +57,29 @@ fn test_c_abi_gga_pbe() {
         xc_func_end(&mut func);
     }
 }
+
+#[test]
+fn test_c_abi_lookup_and_version() {
+    use std::ffi::CString;
+
+    unsafe {
+        let name = CString::new("XC_GGA_X_PBE").unwrap();
+        let num = xc_functional_get_number(name.as_ptr());
+        assert_eq!(num, 101);
+
+        let mut family = 0;
+        let mut number = 0;
+        let ret = xc_family_from_id(101, &mut family, &mut number);
+        assert_eq!(ret, 0);
+        assert_eq!(family, 2); // 2 = Family::Gga
+        assert_eq!(number, 101);
+
+        let mut maj = 0;
+        let mut min = 0;
+        let mut mic = 0;
+        xc_version(&mut maj, &mut min, &mut mic);
+        assert_eq!(maj, 7);
+        assert_eq!(min, 1);
+        assert_eq!(mic, 2);
+    }
+}

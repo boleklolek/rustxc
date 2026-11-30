@@ -12,41 +12,16 @@ pub enum FunctionalInstance {
     Mgga(Box<dyn crate::traits::MggaFunctional>),
 }
 
-/// Known functional identifiers in LibXC
-pub mod ids {
-    pub const XC_LDA_X: i32 = 1;
-    pub const XC_LDA_C_VWN: i32 = 7;
-    pub const XC_LDA_C_VWN_RPA: i32 = 8;
-    pub const XC_LDA_C_PW: i32 = 12;
-    pub const XC_GGA_X_PBE: i32 = 101;
-    pub const XC_GGA_X_B88: i32 = 106;
-    pub const XC_GGA_X_PBE_SOL: i32 = 116;
-    pub const XC_GGA_C_PBE: i32 = 130;
-    pub const XC_GGA_C_LYP: i32 = 131;
-    pub const XC_GGA_C_PBE_SOL: i32 = 133;
-    pub const XC_HYB_GGA_XC_B3LYP: i32 = 402;
-    pub const XC_HYB_GGA_XC_PBEH: i32 = 406;
-    pub const XC_MGGA_X_R2SCAN: i32 = 497;
+pub use crate::catalog_generated::ids;
+
+/// Returns the metadata `FunctionalInfo` for a given LibXC functional ID, for ALL 702 functionals.
+pub fn get_info(id: i32) -> Option<&'static FunctionalInfo> {
+    crate::catalog_generated::lookup_info_by_id(id)
 }
 
-/// Returns the metadata `FunctionalInfo` for a given LibXC functional ID, if known.
-pub fn get_info(id: i32) -> Option<&'static FunctionalInfo> {
-    match id {
-        ids::XC_LDA_X => Some(&crate::lda::slater::SLATER_INFO),
-        ids::XC_LDA_C_VWN => Some(&crate::lda::vwn::VWN5_INFO),
-        ids::XC_LDA_C_VWN_RPA => Some(&crate::lda::vwn::VWN_RPA_INFO),
-        ids::XC_LDA_C_PW => Some(&crate::lda::pw92::PW92_INFO),
-        ids::XC_GGA_X_PBE => Some(&crate::gga::pbe::PBE_X_INFO),
-        ids::XC_GGA_X_B88 => Some(&crate::gga::b88::B88_INFO),
-        ids::XC_GGA_X_PBE_SOL => Some(&crate::gga::pbe::PBESOL_X_INFO),
-        ids::XC_GGA_C_PBE => Some(&crate::gga::pbe_c::PBE_C_INFO),
-        ids::XC_GGA_C_LYP => Some(&crate::gga::lyp::LYP_INFO),
-        ids::XC_GGA_C_PBE_SOL => Some(&crate::gga::pbe_c::PBESOL_C_INFO),
-        ids::XC_HYB_GGA_XC_B3LYP => Some(&crate::hybrids::b3lyp::B3LYP_INFO),
-        ids::XC_HYB_GGA_XC_PBEH => Some(&crate::hybrids::pbe0::PBE0_INFO),
-        ids::XC_MGGA_X_R2SCAN => Some(&crate::mgga::r2scan::R2SCAN_X_INFO),
-        _ => None,
-    }
+/// Returns the metadata `FunctionalInfo` by LibXC codename or name for ALL 702 functionals.
+pub fn get_info_by_name(name: &str) -> Option<&'static FunctionalInfo> {
+    crate::catalog_generated::lookup_info_by_name(name)
 }
 
 /// Instantiates a functional by its LibXC ID
