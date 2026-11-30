@@ -1,9 +1,9 @@
 //! Functional registry and lookup by LibXC identifier or name
 
-use crate::gga::{Becke88Exchange, LypCorrelation, PbeCorrelation, PbeExchange, RpbeExchange};
-use crate::hybrids::{B3lypHybrid, Hse06Hybrid, Pbe0Hybrid};
+use crate::gga::{Becke88Exchange, LypCorrelation, PbeCorrelation, PbeExchange, RpbeExchange, Vv10Correlation};
+use crate::hybrids::{B3lypHybrid, CamB3lypHybrid, Hse06Hybrid, Pbe0Hybrid};
 use crate::lda::{Pw92Correlation, PzCorrelation, SlaterExchange, ThomasFermiKinetic, VwnCorrelation};
-use crate::mgga::{R2scanCorrelation, R2scanExchange, ScanCorrelation, ScanExchange, TpssExchange};
+use crate::mgga::{R2scanCorrelation, R2scanExchange, ScanCorrelation, ScanExchange, TpssCorrelation, TpssExchange};
 use crate::types::{FunctionalInfo, Spin};
 
 pub enum FunctionalInstance {
@@ -41,10 +41,13 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_GGA_C_PBE => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new(spin)))),
         ids::XC_GGA_C_LYP => Some(FunctionalInstance::Gga(Box::new(LypCorrelation::new(spin)))),
         ids::XC_GGA_C_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbesol(spin)))),
+        ids::XC_GGA_XC_VV10 => Some(FunctionalInstance::Gga(Box::new(Vv10Correlation::new(spin)))),
         ids::XC_MGGA_X_TPSS => Some(FunctionalInstance::Mgga(Box::new(TpssExchange::new(spin)))),
+        ids::XC_MGGA_C_TPSS => Some(FunctionalInstance::Mgga(Box::new(TpssCorrelation::new(spin)))),
         ids::XC_MGGA_X_SCAN => Some(FunctionalInstance::Mgga(Box::new(ScanExchange::new(spin)))),
         ids::XC_MGGA_C_SCAN => Some(FunctionalInstance::Mgga(Box::new(ScanCorrelation::new(spin)))),
         ids::XC_HYB_GGA_XC_B3LYP => Some(FunctionalInstance::Gga(Box::new(B3lypHybrid::new(spin)))),
+        ids::XC_HYB_GGA_XC_CAM_B3LYP => Some(FunctionalInstance::Gga(Box::new(CamB3lypHybrid::new(spin)))),
         ids::XC_HYB_GGA_XC_PBEH => Some(FunctionalInstance::Gga(Box::new(Pbe0Hybrid::new(spin)))),
         ids::XC_HYB_GGA_XC_HSE06 => Some(FunctionalInstance::Gga(Box::new(Hse06Hybrid::new(spin)))),
         ids::XC_HYB_GGA_XC_HSE03 => Some(FunctionalInstance::Gga(Box::new(Hse06Hybrid::new_hse03(spin)))),
