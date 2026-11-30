@@ -63,3 +63,35 @@ fn test_pw92_polarized_numerical_derivatives() {
         assert_relative_eq!(vrho[1], num_v_b, epsilon = 1e-6);
     }
 }
+
+#[test]
+fn test_pw92_variants_consistency() {
+    let variants = [
+        Pw92Correlation::new_pw(Spin::Unpolarized),
+        Pw92Correlation::new_mod(Spin::Unpolarized),
+        Pw92Correlation::new_ob(Spin::Unpolarized),
+        Pw92Correlation::new_rpa(Spin::Unpolarized),
+        Pw92Correlation::new_upw92(Spin::Unpolarized),
+        Pw92Correlation::new_rpw92(Spin::Unpolarized),
+    ];
+
+    let h = 1e-6;
+    let r = 0.5;
+
+    for func in &variants {
+        let mut zk = [0.0];
+        let mut vrho = [0.0];
+        func.eval_exc_vxc(1, &[r], Some(&mut zk), Some(&mut vrho));
+
+        let mut zk_plus = [0.0];
+        let mut zk_minus = [0.0];
+        func.eval_exc(1, &[r + h], &mut zk_plus);
+        func.eval_exc(1, &[r - h], &mut zk_minus);
+
+        let e_plus = (r + h) * zk_plus[0];
+        let e_minus = (r - h) * zk_minus[0];
+        let num_vrho = (e_plus - e_minus) / (2.0 * h);
+
+        assert_relative_eq!(vrho[0], num_vrho, epsilon = 1e-7);
+    }
+}

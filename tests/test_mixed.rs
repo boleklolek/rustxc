@@ -103,3 +103,51 @@ fn test_mixed_tpss_full_xc() {
         assert!(vtau[i].is_finite());
     }
 }
+
+#[test]
+fn test_mixed_newly_unlocked_hybrids() {
+    let hybrid_ids = [
+        ids::XC_HYB_GGA_XC_B3PW91,
+        ids::XC_HYB_GGA_XC_B3P86,
+        ids::XC_HYB_GGA_XC_O3LYP,
+        ids::XC_HYB_GGA_XC_MPW1K,
+        ids::XC_HYB_GGA_XC_MPW1PW,
+        ids::XC_HYB_GGA_XC_MPW3LYP,
+        ids::XC_HYB_GGA_XC_MPW3PW,
+    ];
+
+    let rho = [0.15_f64, 0.45_f64];
+    let sigma = [0.03_f64, 0.12_f64];
+
+    for &id in &hybrid_ids {
+        let func = create_functional(id, Spin::Unpolarized)
+            .unwrap_or_else(|| panic!("Hybrid ID {} should be instantiable", id));
+
+        let gga = match func {
+            FunctionalInstance::Gga(g) => g,
+            _ => panic!("Expected GGA functional for ID {}", id),
+        };
+
+        assert_eq!(gga.info().id, id);
+
+        let mut zk = [0.0_f64; 2];
+        let mut vrho = [0.0_f64; 2];
+        let mut vsigma = [0.0_f64; 2];
+
+        gga.eval_exc_vxc(
+            2,
+            &rho,
+            &sigma,
+            Some(&mut zk),
+            Some(&mut vrho),
+            Some(&mut vsigma),
+        );
+
+        for i in 0..2 {
+            assert!(zk[i].is_finite(), "zk finite for ID {}", id);
+            assert!(zk[i] < 0.0, "zk negative for ID {}", id);
+            assert!(vrho[i].is_finite(), "vrho finite for ID {}", id);
+            assert!(vsigma[i].is_finite(), "vsigma finite for ID {}", id);
+        }
+    }
+}

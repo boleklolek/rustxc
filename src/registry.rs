@@ -1,6 +1,6 @@
 //! Functional registry and lookup by LibXC identifier or name
 
-use crate::gga::{Becke88Exchange, LypCorrelation, PbeCorrelation, PbeExchange, RpbeExchange, Vv10Correlation};
+use crate::gga::{Becke88Exchange, LypCorrelation, OptxExchange, P86Correlation, PbeCorrelation, PbeExchange, Pw91Correlation, Pw91Exchange, RpbeExchange, Vv10Correlation};
 use crate::hybrids::{B3lypHybrid, CamB3lypHybrid, Hse06Hybrid, Pbe0Hybrid};
 use crate::lda::{Pw92Correlation, PzCorrelation, SlaterExchange, ThomasFermiKinetic, VwnCorrelation};
 use crate::mgga::{R2scanCorrelation, R2scanExchange, ScanCorrelation, ScanExchange, TpssCorrelation, TpssExchange};
@@ -32,13 +32,25 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_LDA_C_VWN_RPA => Some(FunctionalInstance::Lda(Box::new(VwnCorrelation::new_rpa(spin)))),
         ids::XC_LDA_C_PZ => Some(FunctionalInstance::Lda(Box::new(PzCorrelation::new(spin)))),
         ids::XC_LDA_C_PW => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new(spin)))),
+        ids::XC_LDA_C_PW_MOD => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_mod(spin)))),
+        ids::XC_LDA_C_OB_PW => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_ob(spin)))),
+        ids::XC_LDA_C_PW_RPA => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_rpa(spin)))),
+        ids::XC_LDA_C_UPW92 => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_upw92(spin)))),
+        ids::XC_LDA_C_RPW92 => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_rpw92(spin)))),
         ids::XC_LDA_K_TF => Some(FunctionalInstance::Lda(Box::new(ThomasFermiKinetic::new(spin)))),
         ids::XC_GGA_X_PBE => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new(spin)))),
         ids::XC_GGA_X_PBE_R => Some(FunctionalInstance::Gga(Box::new(PbeExchange::with_params(spin, 1.245, 0.2195149727645171)))),
         ids::XC_GGA_X_B88 => Some(FunctionalInstance::Gga(Box::new(Becke88Exchange::new(spin)))),
+        ids::XC_GGA_X_OPTX => Some(FunctionalInstance::Gga(Box::new(OptxExchange::new(spin)))),
+        ids::XC_GGA_X_PW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new(spin)))),
+        ids::XC_GGA_X_MPW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new_mpw91(spin)))),
+        ids::XC_GGA_X_PW91_MOD => Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::new_mod(spin)))),
         ids::XC_GGA_X_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new_pbesol(spin)))),
         ids::XC_GGA_X_RPBE => Some(FunctionalInstance::Gga(Box::new(RpbeExchange::new(spin)))),
         ids::XC_GGA_C_PBE => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new(spin)))),
+        ids::XC_GGA_C_P86 => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new(spin)))),
+        ids::XC_GGA_C_P86_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_ft(spin)))),
+        ids::XC_GGA_C_PW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Correlation::new(spin)))),
         ids::XC_GGA_C_LYP => Some(FunctionalInstance::Gga(Box::new(LypCorrelation::new(spin)))),
         ids::XC_GGA_C_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbesol(spin)))),
         ids::XC_GGA_XC_VV10 => Some(FunctionalInstance::Gga(Box::new(Vv10Correlation::new(spin)))),
