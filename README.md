@@ -27,6 +27,13 @@
 | 106 | `XC_GGA_X_B88` (Becke 88) | GGA | Intercambio | $\epsilon, v_\rho, v_\sigma$ | Becke (1988) |
 | 130 | `XC_GGA_C_PBE` (PBE Correlation) | GGA | Correlación | $\epsilon, v_\rho, v_\sigma$ | Perdew, Burke & Ernzerhof (1996) |
 | 131 | `XC_GGA_C_LYP` (LYP Correlation) | GGA | Correlación | $\epsilon, v_\rho, v_\sigma$ | Lee, Yang & Parr (1988) |
+| 402 | `XC_HYB_GGA_XC_B3LYP` (B3LYP) | Hyb-GGA | XC ($a_x = 0.20$) | $\epsilon, v_\rho, v_\sigma$ | Stephens et al. (1994) |
+| 406 | `XC_HYB_GGA_XC_PBEH` (PBE0 / PBEh) | Hyb-GGA | XC ($a_x = 0.25$) | $\epsilon, v_\rho, v_\sigma$ | Ernzerhof & Scuseria (1999) |
+| 497 | `XC_MGGA_X_R2SCAN` (r2SCAN Exchange) | meta-GGA | Intercambio | $\epsilon, v_\rho, v_\sigma, v_\tau$ | Furness et al. (2020) |
+
+## Motor de Autodiferenciación Genérica (Dual Numbers)
+
+`rustxc` cuenta con un motor nativo de **números duales hacia adelante** (`Dual`) en [src/autodiff.rs](src/autodiff.rs), que permite evaluar de forma exacta cualquier fórmula matemática de densidad de energía y obtener sus derivadas analíticas potenciales ($v_\rho, v_\sigma, v_\tau$) a precisión de máquina sin derivación manual simbólica.
 
 ## Uso rápido
 
