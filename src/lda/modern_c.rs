@@ -11,12 +11,11 @@ use std::f64::consts::PI;
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::MIN_DENSITY;
+use crate::constants::{MIN_DENSITY, RS_FACTOR};
 use crate::lda::{eval_lda_from_rho_zeta, f_zeta_dual, f_zeta_k_dual, opz_pow_dual, rs_3d_dual};
 use crate::traits::{Functional, LdaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
-const RS_FACTOR: f64 = 0.6203504908994000166680068120477781673508;
 const ZETA_3: f64 = 1.202056903159594285399738161511449990765;
 
 /// Teter 1993 XC (XC_LDA_XC_TETER93, ID = 20)

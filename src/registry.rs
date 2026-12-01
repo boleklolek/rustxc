@@ -1,7 +1,6 @@
 //! Functional registry and lookup by LibXC identifier or name
 
 use crate::gga::{Becke88Exchange, LypCorrelation, OptxExchange, P86Correlation, PbeCorrelation, PbeExchange, Pw91Correlation, Pw91Exchange, RpbeExchange};
-use crate::hybrids::{Hse06Hybrid, Pbe0Hybrid};
 use crate::lda::{Pw92Correlation, PzCorrelation, SlaterExchange, ThomasFermiKinetic, VwnCorrelation};
 use crate::mgga::{R2scanCorrelation, R2scanExchange, ScanCorrelation, ScanExchange, TpssCorrelation, TpssExchange};
 use crate::types::{FunctionalInfo, Spin};
@@ -406,8 +405,6 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_MGGA_C_SCAN => Some(FunctionalInstance::Mgga(Box::new(ScanCorrelation::new(spin)))),
         ids::XC_MGGA_C_REVSCAN => Some(FunctionalInstance::Mgga(Box::new(ScanCorrelation::new_revscan(spin)))),
         ids::XC_MGGA_C_SCANL => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::ScanlCorrelation::new(spin)))),
-        ids::XC_HYB_GGA_XC_PBEH => Some(FunctionalInstance::Gga(Box::new(Pbe0Hybrid::new(spin)))),
-        ids::XC_HYB_GGA_XC_HSE06 => Some(FunctionalInstance::Gga(Box::new(Hse06Hybrid::new(spin)))),
         ids::XC_MGGA_X_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanExchange::new(spin)))),
         ids::XC_MGGA_C_R2SCAN => Some(FunctionalInstance::Mgga(Box::new(R2scanCorrelation::new(spin)))),
         ids::XC_MGGA_C_BC95 => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::Bc95Correlation::new(spin)))),

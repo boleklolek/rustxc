@@ -78,9 +78,7 @@ use crate::constants::{CX_SLATER, MIN_DENSITY};
 use crate::types::Spin;
 
 /// `1 / (2 * (6 * pi^2)^(1/3))` — spin-resolved conversion `s_sigma = X2S_SPIN * x_sigma`.
-pub(crate) const X2S_SPIN: f64 = 0.1282782438530421943003109254455883701296;
-/// `X2S_SPIN^2`.
-pub(crate) const X2S_SPIN_SQ: f64 = X2S_SPIN * X2S_SPIN;
+pub(crate) use crate::constants::{X2S_SPIN, X2S_SPIN_SQ};
 /// Thomas-Fermi constant `C_F = (3/10) * (3 * pi^2)^(2/3)`.
 pub(crate) fn cf_tf() -> f64 {
     0.3 * (3.0 * PI * PI).powf(2.0 / 3.0)

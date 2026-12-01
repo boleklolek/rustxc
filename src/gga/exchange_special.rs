@@ -12,15 +12,13 @@ use std::f64::consts::PI;
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::{CX_SLATER, MIN_DENSITY};
+use crate::constants::{CX_SLATER, GL16_W, GL16_X, MIN_DENSITY, RS_FACTOR, X_FACTOR_C};
 use crate::gga::{eval_gga_from_spin_dual, eval_gga_x_from_fx_s2, X2S_SPIN_SQ};
 use crate::lda::erf_x::ErfLdaExchange;
 use crate::lda::rs_3d_dual;
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
-const X_FACTOR_C: f64 = 0.9305257363491000250020102180716672510262;
-const RS_FACTOR: f64 = 0.6203504908994000166680068120477781673508;
 const X_FACTOR_2D_C: f64 = 1.504505556127350098528211870828726895584;
 const X2S_2D: f64 = 0.1410473958869390717370198628901931464610;
 
@@ -383,18 +381,6 @@ impl GgaFunctional for FdLb94Exchange {
         self.eval_exc_vxc(np, rho, sigma, Some(zk), None, None);
     }
     fn eval_exc_vxc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: Option<&mut [f64]>, vrho: Option<&mut [f64]>, vsigma: Option<&mut [f64]>) {
-        const GL16_X: [f64; 16] = [
-            0.005299532504175034, 0.027712488463383712, 0.06718439880608413,  0.12229779582249848,
-            0.19106187779867812,  0.2709916111713863,   0.35919822461037054,  0.45249374508118127,
-            0.5475062549188187,   0.6408017753896295,   0.7290083888286137,   0.8089381222013219,
-            0.8777022041775015,   0.9328156011939159,   0.9722875115366163,   0.994700467495825,
-        ];
-        const GL16_W: [f64; 16] = [
-            0.013576229705877047, 0.031126761969323946, 0.04757925584124639,  0.062314485627766936,
-            0.07479799440828837,  0.08457825969750127,  0.09130170752246179,  0.09472530522753425,
-            0.09472530522753425,  0.09130170752246179,  0.08457825969750127,  0.07479799440828837,
-            0.062314485627766936, 0.04757925584124639,  0.031126761969323946, 0.013576229705877047,
-        ];
         let beta = self.beta;
         let csi = 2.0_f64.cbrt();
         let csi2 = csi * csi;

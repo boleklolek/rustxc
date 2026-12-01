@@ -8,7 +8,7 @@ use std::f64::consts::PI;
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::MIN_DENSITY;
+use crate::constants::{BETA_PBE, MIN_DENSITY, RS_FACTOR};
 use crate::gga::{eval_gga_from_spin_dual, X2S_SPIN, X2S_SPIN_SQ};
 use crate::lda::low_dim::amgb_2d_dual;
 use crate::lda::modern_c::PmgbCorrelation;
@@ -16,9 +16,6 @@ use crate::lda::vwn::vwn5_dual;
 use crate::lda::{f_zeta_dual, opz_pow_dual, rs_3d_dual};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
-
-const RS_FACTOR: f64 = 0.6203504908994000166680068120477781673508;
-const BETA_PBE: f64 = 0.06672455060314922;
 
 #[inline(always)]
 fn gamma_pbe() -> f64 {

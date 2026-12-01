@@ -6,13 +6,9 @@
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::lookup_info_by_id;
-use crate::constants::{CX_SLATER, MIN_DENSITY};
+use crate::constants::{CX_SLATER, MIN_DENSITY, MU_GE, X2S_SPIN as X2S, X_FACTOR_C};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
-
-const X_FACTOR_C: f64 = 0.9305257363491000250020102180716672510262;
-const X2S: f64 = 0.1282782438530421943003109254455883701296;
-const MU_GE: f64 = 10.0 / 81.0;
 
 #[derive(Debug, Clone)]
 pub struct B86Exchange {

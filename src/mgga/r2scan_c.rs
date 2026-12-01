@@ -5,9 +5,13 @@
 
 use std::f64::consts::PI;
 
-use crate::constants::MIN_DENSITY;
-use crate::lda::Pw92Correlation;
-use crate::traits::{Functional, LdaFunctional, MggaFunctional};
+use crate::autodiff::DualVec;
+use crate::constants::{BETA_PBE, GAMMA_PBE, K_FACTOR_C, MIN_DENSITY};
+use crate::lda::pw92::{Pw92ComponentParams, PARAMS_PW_MOD};
+use crate::mgga::{
+    eval_mgga_c_dualvec, f_zeta_dv, f_zeta_k_dv, mphi_dv, opz_pow_dv, pw92_mod_dv, rs_3d_dv,
+};
+use crate::traits::{Functional, MggaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
 
 pub static R2SCAN_C_INFO: FunctionalInfo = FunctionalInfo {
@@ -29,58 +33,157 @@ pub static R2SCAN_C_INFO: FunctionalInfo = FunctionalInfo {
     doi: &["10.1021/acs.jpclett.0c02405"],
 };
 
+/// Polynomial coefficients for rSCAN/r2SCAN correlation switching function $f_c(\alpha)$ on $[0, 2.5]$,
+/// ordered from $\alpha^7$ down to $\alpha^0$ (matching LibXC `rscan_fc`).
+const RSCAN_FC: [f64; 8] = [
+    -0.051848879792,
+    0.516884468372,
+    -1.915710236206,
+    3.061560252175,
+    -1.535685604549,
+    -0.4352,
+    -0.64,
+    1.0,
+];
+
+const C1C: f64 = 0.64;
+const C2C: f64 = 1.5;
+const DC: f64 = 0.7;
+const DP2: f64 = 0.361;
+const SCAN_B1C: f64 = 0.0285764;
+const SCAN_B2C: f64 = 0.0889;
+const SCAN_B3C: f64 = 0.125541;
+const SCAN_CHI_INF: f64 = 0.12802585262625815;
+const SCAN_G_CNST: f64 = 2.363;
+
 #[derive(Debug, Clone)]
 pub struct R2scanCorrelation {
     spin: Spin,
     eta: f64,
-    c1c: f64,
-    c2c: f64,
-    dc: f64,
-    pw92: Pw92Correlation,
 }
 
 impl R2scanCorrelation {
     pub fn new(spin: Spin) -> Self {
-        Self {
-            spin,
-            eta: 1.0e-3,
-            c1c: 0.64,
-            c2c: 1.5,
-            dc: 0.7,
-            pw92: Pw92Correlation::new(spin),
-        }
+        Self { spin, eta: 0.001 }
+    }
+
+    pub fn with_eta(spin: Spin, eta: f64) -> Self {
+        Self { spin, eta }
     }
 
     #[inline(always)]
-    fn cf(&self) -> f64 {
-        0.3 * (3.0 * PI * PI).powf(2.0 / 3.0)
-    }
-
-    #[inline(always)]
-    fn eval_point(&self, rho: f64, sigma: f64, tau: f64, ec_lda: f64) -> f64 {
-        if rho <= MIN_DENSITY {
-            return 0.0;
-        }
-
-        let tau_w = sigma / (8.0 * rho);
-        let tau_unif = self.cf() * rho.powf(5.0 / 3.0);
-        let tau_eff = tau.max(tau_w);
-
-        let alpha = (tau_eff - tau_w) / tau_unif.max(1.0e-15);
-        let alpha_bar = (alpha * alpha * alpha) / (alpha * alpha + self.eta);
-
-        let fc = if alpha_bar < 1.0 {
-            let arg = -self.c1c * alpha_bar / (1.0 - alpha_bar).max(1.0e-14);
-            arg.exp()
+    fn f_alpha<const N: usize>(a: DualVec<N>) -> DualVec<N> {
+        if a.val <= 0.0 {
+            (-C1C * a / (1.0 - a)).exp()
+        } else if a.val <= 2.5 {
+            let mut res = DualVec::constant(RSCAN_FC[0]);
+            for &coeff in &RSCAN_FC[1..] {
+                res = res * a + coeff;
+            }
+            res
         } else {
-            let arg = self.c2c / (1.0 - alpha_bar).min(-1.0e-14);
-            -self.dc * arg.exp()
-        };
+            -DC * (C2C / (1.0 - a)).exp()
+        }
+    }
 
-        // In r2SCAN: ec0 is single-orbital bound, ec1 is uniform electron gas
-        let ec0 = -0.044; // single orbital limit
-        let ec1 = ec_lda;
+    /// Analytical derivative $\partial G(r_s; p) / \partial r_s$ as `DualVec<N>`.
+    #[inline(always)]
+    fn dg_pw92_drs<const N: usize>(rs: DualVec<N>, p: &Pw92ComponentParams) -> DualVec<N> {
+        let rsh = rs.sqrt();
+        let q0 = -2.0 * p.a * (1.0 + p.alpha1 * rs);
+        let dq0 = -2.0 * p.a * p.alpha1;
+        let q1 = 2.0 * p.a * rsh * (p.beta1 + rsh * (p.beta2 + rsh * (p.beta3 + p.beta4 * rsh)));
+        let dq1 = p.a
+            * (p.beta1 / rsh + 2.0 * p.beta2 + 3.0 * p.beta3 * rsh + 4.0 * p.beta4 * rs);
+        dq0 * (1.0 / q1).ln_1p() - q0 * dq1 / (q1 * (q1 + 1.0))
+    }
 
+    /// Analytical derivative $\partial \varepsilon_c^{\text{PW92-mod}}(r_s, \zeta) / \partial r_s$.
+    #[inline(always)]
+    fn dpw92_drs<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> DualVec<N> {
+        let de0 = Self::dg_pw92_drs(rs, &PARAMS_PW_MOD.para);
+        let de1 = Self::dg_pw92_drs(rs, &PARAMS_PW_MOD.ferro);
+        let dac = -Self::dg_pw92_drs(rs, &PARAMS_PW_MOD.alpha);
+        let fz = f_zeta_dv(z);
+        let fpp0 = 4.0 / (9.0 * (2.0_f64.cbrt() - 1.0));
+        let z4 = z.powi(4);
+        de0 + dac * (fz / fpp0) * (1.0 - z4) + (de1 - de0) * fz * z4
+    }
+
+    #[inline(always)]
+    fn eval_eps<const N: usize>(
+        &self,
+        rtot: DualVec<N>,
+        z: DualVec<N>,
+        stot: DualVec<N>,
+        ttot: DualVec<N>,
+    ) -> DualVec<N> {
+        let rs = rs_3d_dv(rtot);
+        let phi = mphi_dv(z);
+        let phi3 = phi * phi * phi;
+        let ds = f_zeta_k_dv(z);
+
+        let r43 = rtot.powf(4.0 / 3.0);
+        let r53 = rtot * rtot.powf(2.0 / 3.0);
+        let xt2 = stot / (r43 * r43);
+
+        // s^2 = |grad n|^2 / (4 * (3*pi^2)^(2/3) * n^(8/3))
+        let s2 = xt2 / (4.0 * (3.0 * PI * PI).powf(2.0 / 3.0));
+        // t^2 = |grad n|^2 / (4 * phi^2 * k_s^2 * n^2) with k_s^2 = 4 * k_F / pi
+        let kf = (3.0 * PI * PI * rtot).cbrt();
+        let ks2 = (4.0 / PI) * kf;
+        let t2 = stot / (4.0 * phi * phi * ks2 * rtot * rtot);
+
+        // Regularized iso-orbital indicator alpha_bar (Eq. S6 / mgga_alpha_total_reg_p)
+        // t_total(z, ts0, ts1) = ttot / (rtot^(5/3)) * 2^(2/3)
+        // tau_unif = 0.3 * (3*pi^2)^(2/3) * rtot^(5/3) * ds = K_FACTOR_C / 2^(2/3) * rtot^(5/3) * ds
+        let cf_unpol = K_FACTOR_C / 2.0_f64.powf(2.0 / 3.0);
+        let tau_w_red = xt2 * 0.125;
+        let ttot_red = ttot / r53;
+        let alpha = (ttot_red - tau_w_red) / (cf_unpol * ds + self.eta * tau_w_red);
+
+        // LSDA0 and its rs derivative
+        let rsh = rs.sqrt();
+        let denom0 = 1.0 + SCAN_B2C * rsh + SCAN_B3C * rs;
+        let eclda0 = -SCAN_B1C / denom0;
+        let declda0_drs = SCAN_B1C * (0.5 * SCAN_B2C / rsh + SCAN_B3C) / (denom0 * denom0);
+
+        let one_minus_z12 = 1.0 - z.powi(12);
+        let gc = (1.0 - SCAN_G_CNST * (2.0_f64.cbrt() - 1.0) * f_zeta_dv(z)) * one_minus_z12;
+
+        let elsda0 = eclda0 * gc;
+        let delsda0 = declda0_drs * gc;
+
+        // LSDA1 (PW92-mod) and its rs derivative
+        let elsda1 = pw92_mod_dv(rs, z);
+        let delsda1 = Self::dpw92_drs(rs, z);
+
+        // ec0 (same as SCAN)
+        let one_minus_g_inf = -(-0.25 * (4.0 * SCAN_CHI_INF * s2).ln_1p()).expm1();
+        let h0 = SCAN_B1C * ((-eclda0 / SCAN_B1C).expm1() * one_minus_g_inf).ln_1p();
+        let ec0 = (eclda0 + h0) * gc;
+
+        // ec1 (r2SCAN gradient correction)
+        let mbeta = BETA_PBE * (1.0 + 0.1 * rs) / (1.0 + 0.1778 * rs);
+        let pbe_e = (-elsda1 / (GAMMA_PBE * phi3)).expm1();
+
+        let mut dfc2 = 0.0;
+        for i in 1..=7 {
+            dfc2 += (i as f64) * RSCAN_FC[7 - i];
+        }
+
+        let dp2_4 = DP2.powi(4);
+        let dy = (dfc2 / (27.0 * GAMMA_PBE * ds * phi3 * pbe_e))
+            * (20.0 * rs * (delsda0 - delsda1) - 45.0 * self.eta * (elsda0 - elsda1))
+            * s2
+            * (-s2 * s2 / dp2_4).exp();
+
+        let y = mbeta * t2 / (GAMMA_PBE * pbe_e);
+        let one_minus_g = -(-0.25 * (4.0 * (y - dy)).ln_1p()).expm1();
+        let fh = GAMMA_PBE * phi3 * (pbe_e * one_minus_g).ln_1p();
+        let ec1 = elsda1 + fh;
+
+        let fc = Self::f_alpha(alpha);
         ec1 + fc * (ec0 - ec1)
     }
 }
@@ -107,35 +210,7 @@ impl MggaFunctional for R2scanCorrelation {
         tau: &[f64],
         zk: &mut [f64],
     ) {
-        let mut ec_lda = vec![0.0; np];
-        self.pw92.eval_exc(np, rho, &mut ec_lda);
-
-        match self.spin {
-            Spin::Unpolarized => {
-                for i in 0..np {
-                    let r = rho[i];
-                    if r > MIN_DENSITY {
-                        zk[i] = self.eval_point(r, sigma[i], tau[i], ec_lda[i]);
-                    } else {
-                        zk[i] = 0.0;
-                    }
-                }
-            }
-            Spin::Polarized => {
-                for i in 0..np {
-                    let ra = rho[2 * i];
-                    let rb = rho[2 * i + 1];
-                    let rtot = ra + rb;
-                    if rtot > MIN_DENSITY {
-                        let stot = sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2];
-                        let ttot = tau[2 * i] + tau[2 * i + 1];
-                        zk[i] = self.eval_point(rtot, stot, ttot, ec_lda[i]);
-                    } else {
-                        zk[i] = 0.0;
-                    }
-                }
-            }
-        }
+        self.eval_exc_vxc(np, rho, sigma, None, tau, Some(zk), None, None, None, None);
     }
 
     fn eval_exc_vxc(
@@ -143,114 +218,37 @@ impl MggaFunctional for R2scanCorrelation {
         np: usize,
         rho: &[f64],
         sigma: &[f64],
-        lapl: Option<&[f64]>,
+        _lapl: Option<&[f64]>,
         tau: &[f64],
-        mut zk: Option<&mut [f64]>,
-        mut vrho: Option<&mut [f64]>,
-        mut vsigma: Option<&mut [f64]>,
+        zk: Option<&mut [f64]>,
+        vrho: Option<&mut [f64]>,
+        vsigma: Option<&mut [f64]>,
         _vlapl: Option<&mut [f64]>,
-        mut vtau: Option<&mut [f64]>,
+        vtau: Option<&mut [f64]>,
     ) {
-        if let Some(ref mut z) = zk {
-            self.eval_exc(np, rho, sigma, lapl, tau, z);
-        }
-
-        let h_r = 1.0e-6;
-        let h_s = 1.0e-6;
-        let h_t = 1.0e-6;
-
-        let mut ec_lda_buf = [0.0];
-
-        match self.spin {
-            Spin::Unpolarized => {
-                for i in 0..np {
-                    let r = rho[i];
-                    let s = sigma[i];
-                    let t = tau[i];
-
-                    if r <= MIN_DENSITY {
-                        if let Some(ref mut vr) = vrho { vr[i] = 0.0; }
-                        if let Some(ref mut vs) = vsigma { vs[i] = 0.0; }
-                        if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
-                        continue;
-                    }
-
-                    if let Some(ref mut vr) = vrho {
-                        self.pw92.eval_exc(1, &[r + h_r], &mut ec_lda_buf);
-                        let ep = (r + h_r) * self.eval_point(r + h_r, s, t, ec_lda_buf[0]);
-
-                        self.pw92.eval_exc(1, &[r - h_r], &mut ec_lda_buf);
-                        let em = (r - h_r) * self.eval_point(r - h_r, s, t, ec_lda_buf[0]);
-
-                        vr[i] = (ep - em) / (2.0 * h_r);
-                    }
-
-                    if let Some(ref mut vs) = vsigma {
-                        self.pw92.eval_exc(1, &[r], &mut ec_lda_buf);
-                        let ep = r * self.eval_point(r, s + h_s, t, ec_lda_buf[0]);
-                        let em = r * self.eval_point(r, s - h_s, t, ec_lda_buf[0]);
-                        vs[i] = (ep - em) / (2.0 * h_s);
-                    }
-
-                    if let Some(ref mut vt) = vtau {
-                        self.pw92.eval_exc(1, &[r], &mut ec_lda_buf);
-                        let ep = r * self.eval_point(r, s, t + h_t, ec_lda_buf[0]);
-                        let em = r * self.eval_point(r, s, t - h_t, ec_lda_buf[0]);
-                        vt[i] = (ep - em) / (2.0 * h_t);
-                    }
+        eval_mgga_c_dualvec(
+            self.spin,
+            np,
+            rho,
+            sigma,
+            tau,
+            zk,
+            vrho,
+            vsigma,
+            vtau,
+            |r, s, t| r * self.eval_eps(r, DualVec::constant(0.0), s, t),
+            |ra, rb, saa, sab, sbb, ta, tb| {
+                let rtot = ra + rb;
+                if rtot.val <= MIN_DENSITY {
+                    return DualVec::constant(0.0);
                 }
-            }
-            Spin::Polarized => {
-                for i in 0..np {
-                    let ra = rho[2 * i];
-                    let rb = rho[2 * i + 1];
-                    let rtot = ra + rb;
-                    let stot = sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2];
-                    let ttot = tau[2 * i] + tau[2 * i + 1];
-
-                    if rtot <= MIN_DENSITY {
-                        if let Some(ref mut vr) = vrho { vr[2 * i] = 0.0; vr[2 * i + 1] = 0.0; }
-                        if let Some(ref mut vs) = vsigma { vs[3 * i] = 0.0; vs[3 * i + 1] = 0.0; vs[3 * i + 2] = 0.0; }
-                        if let Some(ref mut vt) = vtau { vt[2 * i] = 0.0; vt[2 * i + 1] = 0.0; }
-                        continue;
-                    }
-
-                    if let Some(ref mut vr) = vrho {
-                        self.pw92.eval_exc(1, &[ra + h_r, rb], &mut ec_lda_buf);
-                        let ep_a = (rtot + h_r) * self.eval_point(rtot + h_r, stot, ttot, ec_lda_buf[0]);
-
-                        self.pw92.eval_exc(1, &[ra - h_r, rb], &mut ec_lda_buf);
-                        let em_a = (rtot - h_r) * self.eval_point(rtot - h_r, stot, ttot, ec_lda_buf[0]);
-                        vr[2 * i] = (ep_a - em_a) / (2.0 * h_r);
-
-                        self.pw92.eval_exc(1, &[ra, rb + h_r], &mut ec_lda_buf);
-                        let ep_b = (rtot + h_r) * self.eval_point(rtot + h_r, stot, ttot, ec_lda_buf[0]);
-
-                        self.pw92.eval_exc(1, &[ra, rb - h_r], &mut ec_lda_buf);
-                        let em_b = (rtot - h_r) * self.eval_point(rtot - h_r, stot, ttot, ec_lda_buf[0]);
-                        vr[2 * i + 1] = (ep_b - em_b) / (2.0 * h_r);
-                    }
-
-                    if let Some(ref mut vs) = vsigma {
-                        self.pw92.eval_exc(1, &[ra, rb], &mut ec_lda_buf);
-                        let ep = rtot * self.eval_point(rtot, stot + h_s, ttot, ec_lda_buf[0]);
-                        let em = rtot * self.eval_point(rtot, stot - h_s, ttot, ec_lda_buf[0]);
-                        let val_vs = (ep - em) / (2.0 * h_s);
-                        vs[3 * i] = val_vs;
-                        vs[3 * i + 1] = 2.0 * val_vs;
-                        vs[3 * i + 2] = val_vs;
-                    }
-
-                    if let Some(ref mut vt) = vtau {
-                        self.pw92.eval_exc(1, &[ra, rb], &mut ec_lda_buf);
-                        let ep = rtot * self.eval_point(rtot, stot, ttot + h_t, ec_lda_buf[0]);
-                        let em = rtot * self.eval_point(rtot, stot, ttot - h_t, ec_lda_buf[0]);
-                        let val_vt = (ep - em) / (2.0 * h_t);
-                        vt[2 * i] = val_vt;
-                        vt[2 * i + 1] = val_vt;
-                    }
-                }
-            }
-        }
+                let z = (ra - rb) / rtot;
+                let stot = (saa + 2.0 * sab + sbb).max_val(0.0);
+                let ttot = ta + tb;
+                // Avoid unused import warning for opz_pow_dv if not directly called
+                let _ = opz_pow_dv::<7>;
+                rtot * self.eval_eps(rtot, z, stot, ttot)
+            },
+        );
     }
 }

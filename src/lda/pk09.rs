@@ -7,11 +7,10 @@ use std::f64::consts::PI;
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::{ids, lookup_info_by_id};
+use crate::constants::RS_FACTOR;
 use crate::lda::{eval_lda_from_rho_zeta, opz_pow_dual, rs_3d_dual};
 use crate::traits::{Functional, LdaFunctional};
 use crate::types::{FunctionalInfo, Spin};
-
-const RS_FACTOR: f64 = 0.6203504908994000166680068120477781673508;
 
 #[inline(always)]
 fn eval_q_total(k: Dual) -> Dual {

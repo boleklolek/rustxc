@@ -4,11 +4,9 @@
 //! - N. C. Handy and A. J. Cohen, Mol. Phys. 99, 403 (2001)
 
 use crate::catalog_generated::lookup_info_by_id;
-use crate::constants::{CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD};
+use crate::constants::{CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD, X_FACTOR_C};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
-
-const X_FACTOR_C: f64 = 0.9305257363491000250020102180716672510262;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OptxParams {

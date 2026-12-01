@@ -12,13 +12,10 @@ use std::f64::consts::PI;
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::MIN_DENSITY;
+use crate::constants::{K_FACTOR_C, MIN_DENSITY, X_FACTOR_C};
 use crate::gga::{cf_tf, eval_gga_k_from_fk_s2, X2S_SPIN, X2S_SPIN_SQ};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
-
-const X_FACTOR_C: f64 = 0.9305257363491000250020102180716672510262;
-const K_FACTOR_C: f64 = 4.557799872345597137288163759599305358515;
 
 #[derive(Debug, Clone, Copy)]
 pub enum GgaKineticKind {

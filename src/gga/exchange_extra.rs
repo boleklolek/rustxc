@@ -11,14 +11,10 @@ use std::f64::consts::PI;
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::{ids, lookup_info_by_id};
+use crate::constants::{KAPPA_PBE, MU_GE, MU_PBE, X_FACTOR_C};
 use crate::gga::{eval_gga_x_from_fx_s2, X2S_SPIN_SQ};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
-
-const X_FACTOR_C: f64 = 0.9305257363491000250020102180716672510262;
-const MU_PBE: f64 = 0.2195149727645171;
-const MU_GE: f64 = 10.0 / 81.0;
-const KAPPA_PBE: f64 = 0.8040;
 
 #[derive(Debug, Clone, Copy)]
 enum GgaXKind {

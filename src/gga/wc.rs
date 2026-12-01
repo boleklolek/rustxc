@@ -5,7 +5,7 @@
 
 use std::f64::consts::PI;
 
-use crate::constants::{CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD};
+use crate::constants::{CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, MU_GE, ONE_THIRD};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
 
@@ -26,7 +26,6 @@ pub static WC_X_INFO: FunctionalInfo = FunctionalInfo {
     doi: &["10.1103/PhysRevB.73.235116"],
 };
 
-const MU_GE: f64 = 10.0 / 81.0;
 const WC_MU: f64 = 0.2195149727645171;
 const WC_C: f64 = (146.0 / 2025.0) * (4.0 / 9.0) - (73.0 / 405.0) * (2.0 / 3.0) + (WC_MU - MU_GE);
 const WC_KAPPA: f64 = 0.8040;

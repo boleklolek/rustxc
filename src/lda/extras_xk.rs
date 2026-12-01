@@ -11,12 +11,11 @@ use std::f64::consts::PI;
 
 use crate::autodiff::Dual;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::{CX_SLATER, ONE_THIRD};
+use crate::constants::{CX_SLATER, ONE_THIRD, RS_FACTOR};
 use crate::lda::{eval_lda_from_rho_zeta, f_zeta_k_dual, opz_pow_dual, rs_3d_dual};
 use crate::traits::{Functional, LdaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
-const RS_FACTOR: f64 = 0.6203504908994000166680068120477781673508; // (3/(4*pi))^(1/3)
 const M_C: f64 = 137.0359996287515;
 
 /// Scaled Slater exchange: X-alpha (ID 6) and Rae self-energy corrected exchange (ID 549).
