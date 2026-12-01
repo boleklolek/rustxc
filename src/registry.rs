@@ -432,6 +432,54 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_MGGA_K_PGSL025
         | ids::XC_MGGA_K_RDA => crate::mgga::MggaKinetic::from_id(id, spin)
             .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_GVT4
+        | ids::XC_HYB_MGGA_X_M05
+        | ids::XC_HYB_MGGA_X_M05_2X
+        | ids::XC_HYB_MGGA_X_M06_2X
+        | ids::XC_HYB_MGGA_X_PI_M06_2X_DL
+        | ids::XC_HYB_MGGA_X_PI_M06_2X
+        | ids::XC_HYB_MGGA_X_DLDF
+        | ids::XC_MGGA_X_M06_L
+        | ids::XC_HYB_MGGA_X_M06_HF
+        | ids::XC_HYB_MGGA_X_M06
+        | ids::XC_MGGA_X_REVM06_L
+        | ids::XC_HYB_MGGA_X_REVM06
+        | ids::XC_HYB_MGGA_X_M06_SX
+        | ids::XC_HYB_MGGA_X_M08_HX
+        | ids::XC_HYB_MGGA_X_M08_SO
+        | ids::XC_HYB_MGGA_X_M11
+        | ids::XC_HYB_MGGA_X_REVM11
+        | ids::XC_MGGA_X_M11_L
+        | ids::XC_MGGA_X_MN12_L
+        | ids::XC_HYB_MGGA_X_MN12_SX
+        | ids::XC_MGGA_X_MN15_L
+        | ids::XC_HYB_MGGA_X_MN15
+        | ids::XC_HYB_MGGA_X_CF22D => crate::mgga::MinnesotaExchange::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_C_VSXC
+        | ids::XC_MGGA_C_M05
+        | ids::XC_MGGA_C_M05_2X
+        | ids::XC_MGGA_C_DLDF
+        | ids::XC_MGGA_C_M06_L
+        | ids::XC_MGGA_C_M06_HF
+        | ids::XC_MGGA_C_M06
+        | ids::XC_MGGA_C_M06_2X
+        | ids::XC_MGGA_C_REVM06_L
+        | ids::XC_MGGA_C_REVM06
+        | ids::XC_MGGA_C_M06_SX
+        | ids::XC_MGGA_C_PI_M06_2X_DL
+        | ids::XC_MGGA_C_PI_M06_2X
+        | ids::XC_MGGA_C_M08_HX
+        | ids::XC_MGGA_C_M08_SO
+        | ids::XC_MGGA_C_M11
+        | ids::XC_MGGA_C_M11_L
+        | ids::XC_MGGA_C_MN12_L
+        | ids::XC_MGGA_C_MN12_SX
+        | ids::XC_MGGA_C_MN15_L
+        | ids::XC_MGGA_C_MN15
+        | ids::XC_MGGA_C_REVM11
+        | ids::XC_MGGA_C_CF22D => crate::mgga::MinnesotaCorrelation::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
         _ => {
             if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
                 let info = get_info(id).cloned().expect("FunctionalInfo exists for all 702 functionals");

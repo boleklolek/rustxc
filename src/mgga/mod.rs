@@ -7,6 +7,8 @@ pub mod edmgga;
 pub mod kcis;
 pub mod ktbm;
 pub mod mgga_k;
+pub mod minnesota_c;
+pub mod minnesota_x;
 pub mod ms;
 pub mod mvs;
 pub mod pjs18;
@@ -26,6 +28,8 @@ pub use edmgga::EdmggaExchange;
 pub use kcis::KcisCorrelation;
 pub use ktbm::KtbmExchange;
 pub use mgga_k::MggaKinetic;
+pub use minnesota_c::MinnesotaCorrelation;
+pub use minnesota_x::MinnesotaExchange;
 pub use ms::{MsExchange, MsVariant};
 pub use mvs::MvsExchange;
 pub use pjs18::Pjs18Exchange;
@@ -138,12 +142,39 @@ pub(crate) fn pw92_mod_dv<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> Dual
     e0 + ac * (fz / fpp0) * (1.0 - z4) + (e1 - e0) * fz * z4
 }
 
-/// Evaluates any 3D spin-separable MGGA exchange functional defined by `F_x(xs2, ts)`
+/// Short-range erf exchange attenuation factor $F_{\text{erf}}(a)$ for `DualVec<N>`,
+/// where $a = \omega / (2 k_{F,\sigma})$.
+#[inline(always)]
+pub(crate) fn attenuation_erf_dv<const N: usize>(a: DualVec<N>) -> DualVec<N> {
+    if a.val < 1.35 {
+        let aux1 = (0.5 / a).erf() * std::f64::consts::PI.sqrt();
+        let aux2 = (-0.25 / (a * a)).expm1();
+        let aux3 = a * a * aux2 * 2.0 + 0.5;
+        let t1 = a * (-aux3 + aux2);
+        let t2 = a * (8.0 / 3.0);
+        1.0 - t2 * (aux1 + t1 * 2.0)
+    } else {
+        let a2 = 1.0 / (a * a);
+        let a4 = a2 * a2;
+        let a6 = a4 * a2;
+        let a8 = a4 * a4;
+        let a10 = a8 * a2;
+        let a12 = a6 * a6;
+        let a14 = a12 * a2;
+        a14 * (1.0 / 44590694400.0) - a12 * (1.0 / 1073479680.0) + a10 * (1.0 / 28385280.0)
+            - a8 * (1.0 / 829440.0)
+            + a6 * (1.0 / 26880.0)
+            - a4 * (1.0 / 960.0)
+            + a2 * (1.0 / 36.0)
+    }
+}
+
+/// Evaluates any 3D spin-separable MGGA exchange functional defined by `F_x(rho_s, xs2, ts)`
 /// where `xs2 = sigma_s / rho_s^(8/3)` and `ts = tau_s / rho_s^(5/3)`, in a single
 /// `DualVec<3>` pass per spin channel.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn eval_mgga_x_from_fx_xs2_ts<F>(
+pub(crate) fn eval_mgga_x_from_fx_rho_xs2_ts<F>(
     spin: Spin,
     np: usize,
     rho: &[f64],
@@ -155,7 +186,7 @@ pub(crate) fn eval_mgga_x_from_fx_xs2_ts<F>(
     mut vtau: Option<&mut [f64]>,
     fx_fn: F,
 ) where
-    F: Fn(DualVec<3>, DualVec<3>) -> DualVec<3>,
+    F: Fn(DualVec<3>, DualVec<3>, DualVec<3>) -> DualVec<3>,
 {
     let eval_chan = |r_s: f64, s_s: f64, t_s: f64| -> DualVec<3> {
         if r_s <= MIN_DENSITY {
@@ -169,7 +200,7 @@ pub(crate) fn eval_mgga_x_from_fx_xs2_ts<F>(
         let r53 = r * r.powf(2.0 / 3.0);
         let xs2 = s / (r43 * r43);
         let ts = t / r53;
-        let fx = fx_fn(xs2, ts);
+        let fx = fx_fn(r, xs2, ts);
         -X_FACTOR_C * r43 * fx
     };
 
@@ -226,6 +257,39 @@ pub(crate) fn eval_mgga_x_from_fx_xs2_ts<F>(
             }
         }
     }
+}
+
+/// Evaluates any 3D spin-separable MGGA exchange functional defined by `F_x(xs2, ts)`
+/// where `xs2 = sigma_s / rho_s^(8/3)` and `ts = tau_s / rho_s^(5/3)`, in a single
+/// `DualVec<3>` pass per spin channel.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_mgga_x_from_fx_xs2_ts<F>(
+    spin: Spin,
+    np: usize,
+    rho: &[f64],
+    sigma: &[f64],
+    tau: &[f64],
+    zk: Option<&mut [f64]>,
+    vrho: Option<&mut [f64]>,
+    vsigma: Option<&mut [f64]>,
+    vtau: Option<&mut [f64]>,
+    fx_fn: F,
+) where
+    F: Fn(DualVec<3>, DualVec<3>) -> DualVec<3>,
+{
+    eval_mgga_x_from_fx_rho_xs2_ts(
+        spin,
+        np,
+        rho,
+        sigma,
+        tau,
+        zk,
+        vrho,
+        vsigma,
+        vtau,
+        |_r, xs2, ts| fx_fn(xs2, ts),
+    );
 }
 
 /// Evaluates any 3D spin-separable MGGA kinetic functional defined by `F_k(xs2, ts)`
