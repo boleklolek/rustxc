@@ -137,5 +137,13 @@ fn test_c_abi_lookup_and_version() {
         assert_eq!(ret, 0);
         assert_eq!(family, 2); // GGA = 2
         assert_eq!(number, 101);
+
+        // Verify LibXC bitmask family codes for hybrids
+        assert_eq!(xc_family_from_id(402, &mut family, &mut number), 0);
+        assert_eq!(family, 32); // HYB_GGA = 32
+        assert_eq!(xc_family_from_id(450, &mut family, &mut number), 0);
+        assert_eq!(family, 64); // HYB_MGGA = 64
+        assert_eq!(xc_family_from_id(653, &mut family, &mut number), 0);
+        assert_eq!(family, 128); // HYB_LDA = 128
     }
 }

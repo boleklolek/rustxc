@@ -12,8 +12,8 @@ fn test_all_gga_functionals_instantiate_and_evaluate() {
         .collect();
 
     assert!(
-        gga_entries.len() >= 380,
-        "Expected at least 380 GGA/HybGga catalog entries, found {}",
+        gga_entries.len() >= 378,
+        "Expected at least 378 GGA/HybGga catalog entries, found {}",
         gga_entries.len()
     );
 

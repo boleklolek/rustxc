@@ -70,16 +70,16 @@ impl Spin {
     }
 }
 
-/// Functional family according to LibXC classification
+/// Functional family according to LibXC bitmask classification (`xc.h`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Family {
     Lda = 1,
     Gga = 2,
-    HybGga = 3,
     Mgga = 4,
-    HybMgga = 5,
-    HybLda = 6,
+    HybGga = 32,
+    HybMgga = 64,
+    HybLda = 128,
 }
 
 /// Functional kind according to LibXC classification

@@ -9,6 +9,7 @@ use crate::autodiff::Dual;
 use crate::catalog_generated::lookup_info_by_id;
 use crate::constants::MIN_DENSITY;
 use crate::lda::pw92::{PARAMS_PW, Pw92ComponentParams};
+use crate::mgga::{enforce_fhc_pol, enforce_fhc_unpol};
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -177,8 +178,8 @@ impl MggaFunctional for KcisCorrelation {
                         zk[i] = 0.0;
                         continue;
                     }
-                    let s = sigma[i];
                     let t = tau[i];
+                    let s = enforce_fhc_unpol(r, sigma[i], t);
                     zk[i] = eval_point_unpol(Dual::constant(r), Dual::constant(s), Dual::constant(t)).val;
                 }
             }
@@ -191,11 +192,17 @@ impl MggaFunctional for KcisCorrelation {
                         zk[i] = 0.0;
                         continue;
                     }
-                    let sa = sigma[3 * i];
-                    let sab = sigma[3 * i + 1];
-                    let sb = sigma[3 * i + 2];
                     let ta = tau[2 * i];
                     let tb = tau[2 * i + 1];
+                    let (sa, sab, sb) = enforce_fhc_pol(
+                        ra,
+                        rb,
+                        sigma[3 * i],
+                        sigma[3 * i + 1],
+                        sigma[3 * i + 2],
+                        ta,
+                        tb,
+                    );
                     zk[i] = eval_point_pol(
                         Dual::constant(ra),
                         Dual::constant(rb),
@@ -234,8 +241,8 @@ impl MggaFunctional for KcisCorrelation {
                         if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
                         continue;
                     }
-                    let s = sigma[i];
                     let t = tau[i];
+                    let s = enforce_fhc_unpol(r, sigma[i], t);
 
                     let r_c = Dual::constant(r);
                     let s_c = Dual::constant(s);
@@ -280,11 +287,17 @@ impl MggaFunctional for KcisCorrelation {
                         }
                         continue;
                     }
-                    let sa = sigma[3 * i];
-                    let sab = sigma[3 * i + 1];
-                    let sb = sigma[3 * i + 2];
                     let ta = tau[2 * i];
                     let tb = tau[2 * i + 1];
+                    let (sa, sab, sb) = enforce_fhc_pol(
+                        ra,
+                        rb,
+                        sigma[3 * i],
+                        sigma[3 * i + 1],
+                        sigma[3 * i + 2],
+                        ta,
+                        tb,
+                    );
 
                     let ra_c = Dual::constant(ra);
                     let rb_c = Dual::constant(rb);

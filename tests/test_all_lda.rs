@@ -13,8 +13,8 @@ fn test_all_lda_functionals_instantiate_and_evaluate() {
 
     assert_eq!(
         lda_entries.len(),
-        77,
-        "Expected all 77 LibXC 7.1.2 LDA/HybLda catalog entries"
+        82,
+        "Expected all 82 LibXC 7.1.2 LDA/HybLda catalog entries"
     );
 
     let rho_u = [0.25, 0.03, 1.7];

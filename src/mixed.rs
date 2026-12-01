@@ -8,8 +8,8 @@ use crate::registry::FunctionalInstance;
 use crate::traits::{Functional, GgaFunctional, LdaFunctional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
-/// Chunk size for zero-allocation scratchpad evaluation (fits in L1/L2 cache)
-const CHUNK_SIZE: usize = 1024;
+/// Chunk size for zero-allocation scratchpad evaluation (20 KB total, fits in L1 cache)
+const CHUNK_SIZE: usize = 256;
 
 pub struct MixedFunctional {
     info: FunctionalInfo,

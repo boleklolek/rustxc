@@ -170,7 +170,7 @@ pub fn par_eval_mgga_exc_vxc<F: MggaFunctional + ?Sized>(
     mut zk: Option<&mut [f64]>,
     mut vrho: Option<&mut [f64]>,
     mut vsigma: Option<&mut [f64]>,
-    vlapl: Option<&mut [f64]>,
+    mut vlapl: Option<&mut [f64]>,
     mut vtau: Option<&mut [f64]>,
 ) {
     let spin = func.spin();
@@ -190,34 +190,78 @@ pub fn par_eval_mgga_exc_vxc<F: MggaFunctional + ?Sized>(
     let sigma_slice = &sigma[..np * sigma_channels];
     let tau_slice = &tau[..np * channels];
 
-    // Standard case: zk + vrho + vsigma + vtau (with optional lapl)
-    if let (Some(z), Some(vr), Some(vs), Some(vt)) =
-        (zk.as_deref_mut(), vrho.as_deref_mut(), vsigma.as_deref_mut(), vtau.as_deref_mut())
-    {
+    // Parallel path with Laplacian input and/or output
+    if let (Some(l_in), Some(z), Some(vr), Some(vs), Some(vl), Some(vt)) = (
+        lapl,
+        zk.as_deref_mut(),
+        vrho.as_deref_mut(),
+        vsigma.as_deref_mut(),
+        vlapl.as_deref_mut(),
+        vtau.as_deref_mut(),
+    ) {
+        let lapl_slice = &l_in[..np * channels];
         z[..np]
             .par_chunks_mut(DEFAULT_CHUNK_SIZE)
             .zip(vr[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
             .zip(vs[..np * sigma_channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels))
+            .zip(vl[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
             .zip(vt[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
             .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
             .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+            .zip(lapl_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
             .zip(tau_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
-            .for_each(|((((((zc, vrc), vsc), vtc), rc), sc), tc)| {
+            .for_each(|((((((((zc, vrc), vsc), vlc), vtc), rc), sc), lc), tc)| {
                 let chunk_np = zc.len();
                 func.eval_exc_vxc(
                     chunk_np,
                     rc,
                     sc,
-                    None,
+                    Some(lc),
                     tc,
                     Some(zc),
                     Some(vrc),
                     Some(vsc),
-                    None,
+                    Some(vlc),
                     Some(vtc),
                 );
             });
-    } else {
-        func.eval_exc_vxc(np, rho, sigma, lapl, tau, zk, vrho, vsigma, vlapl, vtau);
+        return;
     }
+
+    // Standard case without Laplacian: zk + vrho + vsigma + vtau
+    if lapl.is_none() && vlapl.is_none() {
+        if let (Some(z), Some(vr), Some(vs), Some(vt)) = (
+            zk.as_deref_mut(),
+            vrho.as_deref_mut(),
+            vsigma.as_deref_mut(),
+            vtau.as_deref_mut(),
+        ) {
+            z[..np]
+                .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+                .zip(vr[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+                .zip(vs[..np * sigma_channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .zip(vt[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+                .zip(tau_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+                .for_each(|((((((zc, vrc), vsc), vtc), rc), sc), tc)| {
+                    let chunk_np = zc.len();
+                    func.eval_exc_vxc(
+                        chunk_np,
+                        rc,
+                        sc,
+                        None,
+                        tc,
+                        Some(zc),
+                        Some(vrc),
+                        Some(vsc),
+                        None,
+                        Some(vtc),
+                    );
+                });
+            return;
+        }
+    }
+
+    func.eval_exc_vxc(np, rho, sigma, lapl, tau, zk, vrho, vsigma, vlapl, vtau);
 }

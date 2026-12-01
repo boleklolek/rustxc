@@ -79,6 +79,20 @@ impl TpssExchange {
         Self::new_with_variant(spin, TpssVariant::RevTpss)
     }
 
+    pub fn with_params(spin: Spin, b: f64, c: f64, e: f64, kappa: f64, mu: f64) -> Self {
+        Self {
+            spin,
+            variant: TpssVariant::Tpss,
+            b,
+            c,
+            e,
+            kappa,
+            mu,
+            bloc_a: 2.0,
+            bloc_b: 0.0,
+        }
+    }
+
     pub fn new_modtpss(spin: Spin) -> Self {
         Self::new_with_variant(spin, TpssVariant::ModTpss)
     }

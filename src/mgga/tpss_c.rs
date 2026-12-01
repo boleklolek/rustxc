@@ -39,6 +39,7 @@ impl TpssCorrelationVariant {
 pub struct TpssCorrelation {
     spin: Spin,
     variant: TpssCorrelationVariant,
+    beta: f64,
     d: f64,
     c0_c: [f64; 4],
 }
@@ -78,7 +79,7 @@ fn pw92_mod_dual(rs: Dual, zeta: Dual, ferro_only: bool) -> Dual {
 
 /// Evaluates PBE (for TPSS) or RegTPSS (for revTPSS) correlation energy per particle in Dual.
 #[inline(always)]
-fn gga_c_dual(rho: Dual, zeta: Dual, sigma: Dual, ferro_only: bool, is_revtpss: bool) -> Dual {
+fn gga_c_dual(rho: Dual, zeta: Dual, sigma: Dual, ferro_only: bool, is_revtpss: bool, beta_a: f64) -> Dual {
     if rho.val <= MIN_DENSITY {
         return Dual::constant(0.0);
     }
@@ -95,7 +96,6 @@ fn gga_c_dual(rho: Dual, zeta: Dual, sigma: Dual, ferro_only: bool, is_revtpss: 
     let phi3 = phi * phi * phi;
 
     let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
-    let beta_a = 0.06672455060314922;
     let beta = if is_revtpss {
         (rs * 0.1 + 1.0) * (beta_a / (rs * 0.1778 + 1.0))
     } else {
@@ -130,8 +130,19 @@ impl TpssCorrelation {
         Self {
             spin,
             variant,
+            beta: 0.06672455060314922,
             d: 2.8,
             c0_c: variant.c0_coeffs(),
+        }
+    }
+
+    pub fn with_params(spin: Spin, beta: f64, d: f64, c0_c: [f64; 4]) -> Self {
+        Self {
+            spin,
+            variant: TpssCorrelationVariant::Tpss,
+            beta,
+            d,
+            c0_c,
         }
     }
 
@@ -151,11 +162,11 @@ impl TpssCorrelation {
             return Dual::constant(0.0);
         }
         let is_rev = self.is_revtpss();
-        let ec_gga = gga_c_dual(rho, Dual::constant(0.0), sigma, false, is_rev);
+        let ec_gga = gga_c_dual(rho, Dual::constant(0.0), sigma, false, is_rev, self.beta);
         if tau.val <= MIN_DENSITY {
             return ec_gga;
         }
-        let ec_ferro = gga_c_dual(rho * 0.5, Dual::constant(1.0), sigma * 0.25, true, is_rev);
+        let ec_ferro = gga_c_dual(rho * 0.5, Dual::constant(1.0), sigma * 0.25, true, is_rev, self.beta);
 
         let tau_w = sigma / (rho * 8.0);
         let ratio = tau_w / tau;
@@ -202,7 +213,7 @@ impl TpssCorrelation {
         let is_rev = self.is_revtpss();
 
         let fully_pol = 1.0 - zeta.val.abs() <= 1e-12;
-        let ec_tot = gga_c_dual(rtot, zeta, stot, fully_pol, is_rev);
+        let ec_tot = gga_c_dual(rtot, zeta, stot, fully_pol, is_rev, self.beta);
         if ttot.val <= MIN_DENSITY {
             return ec_tot;
         }
@@ -238,14 +249,14 @@ impl TpssCorrelation {
         let par_s0 = if ra.val <= MIN_DENSITY {
             ec_tot * (ra / rtot)
         } else {
-            let ec_s0 = gga_c_dual(ra, Dual::constant(1.0), saa, true, is_rev);
+            let ec_s0 = gga_c_dual(ra, Dual::constant(1.0), saa, true, is_rev, self.beta);
             let m0 = if ec_s0.val > ec_tot.val { ec_s0 } else { ec_tot };
             m0 * (ra / rtot)
         };
         let par_s1 = if rb.val <= MIN_DENSITY {
             ec_tot * (rb / rtot)
         } else {
-            let ec_s1 = gga_c_dual(rb, Dual::constant(1.0), sbb, true, is_rev);
+            let ec_s1 = gga_c_dual(rb, Dual::constant(1.0), sbb, true, is_rev, self.beta);
             let m1 = if ec_s1.val > ec_tot.val { ec_s1 } else { ec_tot };
             m1 * (rb / rtot)
         };

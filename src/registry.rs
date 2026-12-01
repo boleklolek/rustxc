@@ -547,6 +547,20 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
                         Some(FunctionalInstance::Mgga(Box::new(crate::mgga::B94Correlation::with_params(spin, 1.0, 0.88, 0.66))))
                     } else if id == ids::XC_MGGA_X_MK00B && spec.id == ids::XC_GGA_X_B88 {
                         Some(FunctionalInstance::Gga(Box::new(Becke88Exchange::with_beta(spin, 0.0016))))
+                    } else if id == ids::XC_MGGA_XC_OTPSS_D && spec.id == ids::XC_MGGA_X_TPSS {
+                        Some(FunctionalInstance::Mgga(Box::new(TpssExchange::with_params(spin, 3.43, 0.75896, 0.165, 0.778, 0.41567))))
+                    } else if id == ids::XC_MGGA_XC_OTPSS_D && spec.id == ids::XC_MGGA_C_TPSS {
+                        Some(FunctionalInstance::Mgga(Box::new(TpssCorrelation::with_params(spin, 0.08861, 0.7, [0.53, 0.87, 0.50, 2.26]))))
+                    } else if id == ids::XC_HYB_MGGA_XC_PW6B95 && spec.id == ids::XC_GGA_X_MPW91 {
+                        let x2s = crate::constants::X2S_SPIN;
+                        Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::with_mpw_params(spin, 0.00538, 1.7382 / (x2s * x2s), 3.8901))))
+                    } else if id == ids::XC_HYB_MGGA_XC_PW6B95 && spec.id == ids::XC_MGGA_C_BC95 {
+                        Some(FunctionalInstance::Mgga(Box::new(crate::mgga::Bc95Correlation::with_params(spin, 0.03668, 0.00262))))
+                    } else if id == ids::XC_HYB_MGGA_XC_PWB6K && spec.id == ids::XC_GGA_X_MPW91 {
+                        let x2s = crate::constants::X2S_SPIN;
+                        Some(FunctionalInstance::Gga(Box::new(Pw91Exchange::with_mpw_params(spin, 0.00539, 1.7077 / (x2s * x2s), 4.0876))))
+                    } else if id == ids::XC_HYB_MGGA_XC_PWB6K && spec.id == ids::XC_MGGA_C_BC95 {
+                        Some(FunctionalInstance::Mgga(Box::new(crate::mgga::Bc95Correlation::with_params(spin, 0.04120, 0.00353))))
                     // === Mixed GGA/Hyb-GGA component ext_params overrides ===
                     } else if id == ids::XC_GGA_XC_OBLYP_D && spec.id == ids::XC_GGA_X_B88 {
                         Some(FunctionalInstance::Gga(Box::new(Becke88Exchange::with_beta(spin, 0.00401))))
