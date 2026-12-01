@@ -156,6 +156,28 @@ impl TpssTmExchange {
     pub fn new(spin: Spin, variant: TpssTmExchangeVariant) -> Self {
         Self { spin, variant }
     }
+
+    pub fn from_id(id: i32, spin: Spin) -> Option<Self> {
+        let variant = match id {
+            ids::XC_MGGA_X_PKZB => TpssTmExchangeVariant::Pkzb,
+            ids::XC_MGGA_X_BLOC => TpssTmExchangeVariant::Bloc,
+            ids::XC_MGGA_X_RTPSS => TpssTmExchangeVariant::Rtpss,
+            ids::XC_MGGA_X_SA_TPSS => TpssTmExchangeVariant::SaTpss,
+            ids::XC_MGGA_X_REGTPSS => TpssTmExchangeVariant::RegTpss,
+            ids::XC_MGGA_X_TM => TpssTmExchangeVariant::Tm,
+            ids::XC_MGGA_X_REGTM => TpssTmExchangeVariant::RegTm,
+            ids::XC_MGGA_X_REVTM => TpssTmExchangeVariant::RevTm,
+            ids::XC_MGGA_X_SREGTM_V1 => TpssTmExchangeVariant::SregTmV1,
+            ids::XC_MGGA_X_SREGTM_V2 => TpssTmExchangeVariant::SregTmV2,
+            ids::XC_MGGA_X_SREGTM_V3 => TpssTmExchangeVariant::SregTmV3,
+            ids::XC_MGGA_X_TASK => TpssTmExchangeVariant::Task,
+            ids::XC_MGGA_X_MTASK => TpssTmExchangeVariant::MTask,
+            ids::XC_MGGA_X_LAK => TpssTmExchangeVariant::Lak,
+            ids::XC_MGGA_X_VT84 => TpssTmExchangeVariant::Vt84,
+            _ => return None,
+        };
+        Some(Self::new(spin, variant))
+    }
 }
 
 /// PKZB exchange enhancement factor `F_x(p, t)`.

@@ -60,6 +60,20 @@ impl TpssTmCorrelation {
     pub fn new(spin: Spin, variant: TpssTmCorrelationVariant) -> Self {
         Self { spin, variant }
     }
+
+    pub fn from_id(id: i32, spin: Spin) -> Option<Self> {
+        let variant = match id {
+            ids::XC_MGGA_C_PKZB => TpssTmCorrelationVariant::Pkzb,
+            ids::XC_MGGA_C_TPSSLOC => TpssTmCorrelationVariant::TpssLoc,
+            ids::XC_MGGA_C_TM => TpssTmCorrelationVariant::Tm,
+            ids::XC_MGGA_C_TPSS_GAUSSIAN => TpssTmCorrelationVariant::TpssGaussian,
+            ids::XC_MGGA_C_LAK => TpssTmCorrelationVariant::Lak,
+            ids::XC_MGGA_C_RREGTM => TpssTmCorrelationVariant::RregTm,
+            ids::XC_MGGA_C_REVTM => TpssTmCorrelationVariant::RevTm,
+            _ => return None,
+        };
+        Some(Self::new(spin, variant))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

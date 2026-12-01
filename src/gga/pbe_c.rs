@@ -259,30 +259,39 @@ impl Functional for PbeCorrelation {
 
 impl GgaFunctional for PbeCorrelation {
     fn eval_exc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: &mut [f64]) {
-        let mut ec_lda = vec![0.0; np];
-        self.pw92.eval_exc(np, rho, &mut ec_lda);
+        const CHUNK: usize = 256;
+        let mut ec_lda = [0.0; CHUNK];
+        let nch = self.spin.channels();
 
-        match self.spin {
-            Spin::Unpolarized => {
-                for i in 0..np {
-                    let r = rho[i];
-                    let s = sigma[i];
-                    let (z, _, _, _) = self.eval_point(r, 0.0, s, ec_lda[i], 0.0, 0.0);
-                    zk[i] = z;
+        let mut offset = 0;
+        while offset < np {
+            let len = (np - offset).min(CHUNK);
+            let r_chunk = &rho[offset * nch..(offset + len) * nch];
+            self.pw92.eval_exc(len, r_chunk, &mut ec_lda[..len]);
+
+            match self.spin {
+                Spin::Unpolarized => {
+                    for (i, &elda) in ec_lda[..len].iter().enumerate() {
+                        let gi = offset + i;
+                        let (z, _, _, _) = self.eval_point(rho[gi], 0.0, sigma[gi], elda, 0.0, 0.0);
+                        zk[gi] = z;
+                    }
+                }
+                Spin::Polarized => {
+                    for (i, &elda) in ec_lda[..len].iter().enumerate() {
+                        let gi = offset + i;
+                        let ra = rho[2 * gi];
+                        let rb = rho[2 * gi + 1];
+                        let rtot = ra + rb;
+                        let zeta = (ra - rb) / rtot.max(MIN_DENSITY);
+                        let stot = sigma[3 * gi] + 2.0 * sigma[3 * gi + 1] + sigma[3 * gi + 2];
+
+                        let (z, _, _, _) = self.eval_point(rtot, zeta, stot, elda, 0.0, 0.0);
+                        zk[gi] = z;
+                    }
                 }
             }
-            Spin::Polarized => {
-                for i in 0..np {
-                    let ra = rho[2 * i];
-                    let rb = rho[2 * i + 1];
-                    let rtot = ra + rb;
-                    let zeta = (ra - rb) / rtot.max(MIN_DENSITY);
-                    let stot = sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2];
-
-                    let (z, _, _, _) = self.eval_point(rtot, zeta, stot, ec_lda[i], 0.0, 0.0);
-                    zk[i] = z;
-                }
-            }
+            offset += len;
         }
     }
 
@@ -295,63 +304,80 @@ impl GgaFunctional for PbeCorrelation {
         mut vrho: Option<&mut [f64]>,
         mut vsigma: Option<&mut [f64]>,
     ) {
-        let mut ec_lda = vec![0.0; np];
-        let mut vrho_lda = vec![0.0; np * self.spin.channels()];
-        self.pw92.eval_exc_vxc(np, rho, Some(&mut ec_lda), Some(&mut vrho_lda));
+        const CHUNK: usize = 256;
+        let mut ec_lda = [0.0; CHUNK];
+        let mut vrho_lda = [0.0; 2 * CHUNK];
+        let nch = self.spin.channels();
 
-        match self.spin {
-            Spin::Unpolarized => {
-                for i in 0..np {
-                    let r = rho[i];
-                    let s = sigma[i];
-                    let (z, vr, _, vs) = self.eval_point(r, 0.0, s, ec_lda[i], vrho_lda[i], vrho_lda[i]);
+        let mut offset = 0;
+        while offset < np {
+            let len = (np - offset).min(CHUNK);
+            let r_chunk = &rho[offset * nch..(offset + len) * nch];
+            self.pw92.eval_exc_vxc(
+                len,
+                r_chunk,
+                Some(&mut ec_lda[..len]),
+                Some(&mut vrho_lda[..len * nch]),
+            );
 
-                    if let Some(ref mut z_out) = zk {
-                        z_out[i] = z;
+            match self.spin {
+                Spin::Unpolarized => {
+                    for i in 0..len {
+                        let gi = offset + i;
+                        let (z, vr, _, vs) = self.eval_point(
+                            rho[gi],
+                            0.0,
+                            sigma[gi],
+                            ec_lda[i],
+                            vrho_lda[i],
+                            vrho_lda[i],
+                        );
+
+                        if let Some(ref mut z_out) = zk {
+                            z_out[gi] = z;
+                        }
+                        if let Some(ref mut vr_out) = vrho {
+                            vr_out[gi] = vr;
+                        }
+                        if let Some(ref mut vs_out) = vsigma {
+                            vs_out[gi] = vs;
+                        }
                     }
-                    if let Some(ref mut vr_out) = vrho {
-                        vr_out[i] = vr;
-                    }
-                    if let Some(ref mut vs_out) = vsigma {
-                        vs_out[i] = vs;
+                }
+                Spin::Polarized => {
+                    for i in 0..len {
+                        let gi = offset + i;
+                        let ra = rho[2 * gi];
+                        let rb = rho[2 * gi + 1];
+                        let rtot = ra + rb;
+                        let zeta = (ra - rb) / rtot.max(MIN_DENSITY);
+                        let stot = sigma[3 * gi] + 2.0 * sigma[3 * gi + 1] + sigma[3 * gi + 2];
+
+                        let (z, vra, vrb, vs) = self.eval_point(
+                            rtot,
+                            zeta,
+                            stot,
+                            ec_lda[i],
+                            vrho_lda[2 * i],
+                            vrho_lda[2 * i + 1],
+                        );
+
+                        if let Some(ref mut z_out) = zk {
+                            z_out[gi] = z;
+                        }
+                        if let Some(ref mut vr_out) = vrho {
+                            vr_out[2 * gi] = vra;
+                            vr_out[2 * gi + 1] = vrb;
+                        }
+                        if let Some(ref mut vs_out) = vsigma {
+                            vs_out[3 * gi] = vs;
+                            vs_out[3 * gi + 1] = 2.0 * vs;
+                            vs_out[3 * gi + 2] = vs;
+                        }
                     }
                 }
             }
-            Spin::Polarized => {
-                for i in 0..np {
-                    let ra = rho[2 * i];
-                    let rb = rho[2 * i + 1];
-                    let rtot = ra + rb;
-                    let zeta = (ra - rb) / rtot.max(MIN_DENSITY);
-                    let stot = sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2];
-
-                    let (z, vra, vrb, vs) = self.eval_point(
-                        rtot,
-                        zeta,
-                        stot,
-                        ec_lda[i],
-                        vrho_lda[2 * i],
-                        vrho_lda[2 * i + 1],
-                    );
-
-                    if let Some(ref mut z_out) = zk {
-                        z_out[i] = z;
-                    }
-                    if let Some(ref mut vr_out) = vrho {
-                        vr_out[2 * i] = vra;
-                        vr_out[2 * i + 1] = vrb;
-                    }
-                    if let Some(ref mut vs_out) = vsigma {
-                        // For correlation, total gradient |grad rho|^2 = sigma_aa + 2*sigma_ab + sigma_bb
-                        // d(e_c)/d(sigma_aa) = vs
-                        // d(e_c)/d(sigma_ab) = 2*vs
-                        // d(e_c)/d(sigma_bb) = vs
-                        vs_out[3 * i] = vs;
-                        vs_out[3 * i + 1] = 2.0 * vs;
-                        vs_out[3 * i + 2] = vs;
-                    }
-                }
-            }
+            offset += len;
         }
     }
 
