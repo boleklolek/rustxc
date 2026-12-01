@@ -147,3 +147,69 @@ fn test_c_abi_lookup_and_version() {
         assert_eq!(family, 128); // HYB_LDA = 128
     }
 }
+
+#[test]
+fn test_c_abi_atomic_hybrids_and_vxc_only_getters() {
+    use rustxc::ffi::{
+        xc_func_alloc, xc_func_end, xc_func_free, xc_func_init, xc_gga_vxc, xc_hyb_cam_coef,
+        xc_hyb_exx_coef, xc_lda_vxc, xc_mgga_vxc, xc_nlc_coef, xc_version_string,
+    };
+    use std::ffi::CStr;
+
+    unsafe {
+        let ver = CStr::from_ptr(xc_version_string()).to_str().unwrap();
+        assert_eq!(ver, "7.1.2");
+
+        // Atomic hybrid MGGA: wB97M-V (531) has cam_omega=0.3, cam_alpha=1.0, cam_beta=-0.85, nlc_b=6.0, nlc_c=0.01
+        let p = xc_func_alloc();
+        assert_eq!(xc_func_init(p, 531, 1), 0);
+        assert!((xc_hyb_exx_coef(p) - 1.0).abs() < 1e-12);
+        let (mut om, mut al, mut be) = (0.0, 0.0, 0.0);
+        xc_hyb_cam_coef(p, &mut om, &mut al, &mut be);
+        assert!((om - 0.3).abs() < 1e-12);
+        assert!((al - 1.0).abs() < 1e-12);
+        assert!((be - (-0.85)).abs() < 1e-12);
+        let (mut nb, mut nc) = (0.0, 0.0);
+        xc_nlc_coef(p, &mut nb, &mut nc);
+        assert!((nb - 6.0).abs() < 1e-12);
+        assert!((nc - 0.01).abs() < 1e-12);
+
+        // xc_mgga_vxc
+        let rho = [0.25_f64];
+        let sigma = [0.05_f64];
+        let lapl = [0.1_f64];
+        let tau = [0.2_f64];
+        let (mut vr, mut vs, mut vl, mut vt) = ([0.0], [0.0], [0.0], [0.0]);
+        xc_mgga_vxc(
+            p,
+            1,
+            rho.as_ptr(),
+            sigma.as_ptr(),
+            lapl.as_ptr(),
+            tau.as_ptr(),
+            vr.as_mut_ptr(),
+            vs.as_mut_ptr(),
+            vl.as_mut_ptr(),
+            vt.as_mut_ptr(),
+        );
+        assert!(vr[0].is_finite() && vr[0] != 0.0);
+        assert!(vs[0].is_finite());
+        assert!(vt[0].is_finite());
+        xc_func_end(p);
+
+        // xc_lda_vxc on Slater (1)
+        assert_eq!(xc_func_init(p, 1, 1), 0);
+        let mut vr_lda = [0.0];
+        xc_lda_vxc(p, 1, rho.as_ptr(), vr_lda.as_mut_ptr());
+        assert!(vr_lda[0] < 0.0);
+        xc_func_end(p);
+
+        // xc_gga_vxc on PBE_X (101)
+        assert_eq!(xc_func_init(p, 101, 1), 0);
+        let (mut vr_g, mut vs_g) = ([0.0], [0.0]);
+        xc_gga_vxc(p, 1, rho.as_ptr(), sigma.as_ptr(), vr_g.as_mut_ptr(), vs_g.as_mut_ptr());
+        assert!(vr_g[0] < 0.0);
+        xc_func_end(p);
+        xc_func_free(p);
+    }
+}

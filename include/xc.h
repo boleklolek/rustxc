@@ -1,0 +1,89 @@
+/*
+ * rustxc — Pure Rust drop-in C ABI header compatible with LibXC 7.1.2
+ * SPDX-License-Identifier: MPL-2.0 OR Apache-2.0
+ */
+
+#ifndef RUSTXC_XC_H
+#define RUSTXC_XC_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Spin polarization */
+#define XC_UNPOLARIZED          1
+#define XC_POLARIZED            2
+
+/* Functional kinds */
+#define XC_EXCHANGE             0
+#define XC_CORRELATION          1
+#define XC_EXCHANGE_CORRELATION 2
+#define XC_KINETIC              3
+
+/* Functional families (LibXC bitmasks) */
+#define XC_FAMILY_UNKNOWN      -1
+#define XC_FAMILY_LDA           1
+#define XC_FAMILY_GGA           2
+#define XC_FAMILY_MGGA          4
+#define XC_FAMILY_HYB_GGA      32
+#define XC_FAMILY_HYB_MGGA     64
+#define XC_FAMILY_HYB_LDA     128
+
+/* Opaque functional handle */
+typedef struct xc_func_type {
+    void *instance;
+    int   functional_id;
+    int   nspin;
+} xc_func_type;
+
+/* Lifecycle */
+xc_func_type *xc_func_alloc(void);
+void xc_func_free(xc_func_type *p);
+int  xc_func_init(xc_func_type *p, int functional_id, int nspin);
+void xc_func_end(xc_func_type *p);
+
+/* LDA evaluation */
+void xc_lda_exc(const xc_func_type *p, size_t np, const double *rho, double *zk);
+void xc_lda_vxc(const xc_func_type *p, size_t np, const double *rho, double *vrho);
+void xc_lda_exc_vxc(const xc_func_type *p, size_t np, const double *rho,
+                    double *zk, double *vrho);
+
+/* GGA evaluation */
+void xc_gga_exc(const xc_func_type *p, size_t np, const double *rho,
+                const double *sigma, double *zk);
+void xc_gga_vxc(const xc_func_type *p, size_t np, const double *rho,
+                const double *sigma, double *vrho, double *vsigma);
+void xc_gga_exc_vxc(const xc_func_type *p, size_t np, const double *rho,
+                    const double *sigma, double *zk, double *vrho, double *vsigma);
+
+/* meta-GGA evaluation */
+void xc_mgga_exc(const xc_func_type *p, size_t np, const double *rho,
+                 const double *sigma, const double *lapl, const double *tau,
+                 double *zk);
+void xc_mgga_vxc(const xc_func_type *p, size_t np, const double *rho,
+                 const double *sigma, const double *lapl, const double *tau,
+                 double *vrho, double *vsigma, double *vlapl, double *vtau);
+void xc_mgga_exc_vxc(const xc_func_type *p, size_t np, const double *rho,
+                     const double *sigma, const double *lapl, const double *tau,
+                     double *zk, double *vrho, double *vsigma, double *vlapl,
+                     double *vtau);
+
+/* Metadata & hybrid/NLC queries */
+int    xc_functional_get_number(const char *name);
+int    xc_family_from_id(int id, int *family, int *number);
+double xc_hyb_exx_coef(const xc_func_type *p);
+void   xc_hyb_cam_coef(const xc_func_type *p, double *omega, double *alpha, double *beta);
+void   xc_nlc_coef(const xc_func_type *p, double *nlc_b, double *nlc_c);
+int    xc_num_aux_funcs(const xc_func_type *p);
+void   xc_aux_func_ids(const xc_func_type *p, int *ids);
+void   xc_aux_func_weights(const xc_func_type *p, double *weights);
+void   xc_version(int *major, int *minor, int *micro);
+const char *xc_version_string(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* RUSTXC_XC_H */

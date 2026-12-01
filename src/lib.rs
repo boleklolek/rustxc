@@ -8,6 +8,7 @@ pub mod catalog_generated;
 pub mod constants;
 pub mod ffi;
 pub mod gga;
+pub mod hyb_nlc_generated;
 pub mod lda;
 pub mod mgga;
 pub mod mixed;

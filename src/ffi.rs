@@ -489,6 +489,68 @@ pub unsafe extern "C" fn xc_mgga_exc_vxc(
     });
 }
 
+/// Evaluates LDA potential $v_\rho$ only
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_lda_vxc(
+    p: *const XcFuncType,
+    np: usize,
+    rho: *const c_double,
+    vrho: *mut c_double,
+) {
+    xc_lda_exc_vxc(p, np, rho, std::ptr::null_mut(), vrho);
+}
+
+/// Evaluates GGA potentials $v_\rho, v_\sigma$ only
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_gga_vxc(
+    p: *const XcFuncType,
+    np: usize,
+    rho: *const c_double,
+    sigma: *const c_double,
+    vrho: *mut c_double,
+    vsigma: *mut c_double,
+) {
+    xc_gga_exc_vxc(p, np, rho, sigma, std::ptr::null_mut(), vrho, vsigma);
+}
+
+/// Evaluates meta-GGA potentials $v_\rho, v_\sigma, v_{\nabla^2\rho}, v_\tau$ only
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_mgga_vxc(
+    p: *const XcFuncType,
+    np: usize,
+    rho: *const c_double,
+    sigma: *const c_double,
+    lapl: *const c_double,
+    tau: *const c_double,
+    vrho: *mut c_double,
+    vsigma: *mut c_double,
+    vlapl: *mut c_double,
+    vtau: *mut c_double,
+) {
+    xc_mgga_exc_vxc(
+        p,
+        np,
+        rho,
+        sigma,
+        lapl,
+        tau,
+        std::ptr::null_mut(),
+        vrho,
+        vsigma,
+        vlapl,
+        vtau,
+    );
+}
+
 /// Returns the LibXC functional number from its name
 ///
 /// # Safety
@@ -532,22 +594,20 @@ pub unsafe extern "C" fn xc_family_from_id(
     }
 }
 
-/// Returns exact Hartree-Fock exchange fraction for hybrids
+/// Returns exact Hartree-Fock exchange fraction for hybrids (both atomic and mixed)
 ///
 /// # Safety
 /// `p` must point to valid initialized functional.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_hyb_exx_coef(p: *const XcFuncType) -> c_double {
-    if p.is_null() { return 0.0; }
-    let id = (*p).functional_id;
-    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
-        recipe.cam_alpha
-    } else {
-        0.0
+    if p.is_null() {
+        return 0.0;
     }
+    let id = (*p).functional_id;
+    crate::hyb_nlc_generated::lookup_hyb_nlc(id).map_or(0.0, |h| h.exx)
 }
 
-/// Returns Coulomb-attenuated parameters (omega, alpha, beta)
+/// Returns Coulomb-attenuated parameters (omega, alpha, beta) for any functional
 ///
 /// # Safety
 /// Pointers must be valid or null.
@@ -558,12 +618,14 @@ pub unsafe extern "C" fn xc_hyb_cam_coef(
     alpha: *mut c_double,
     beta: *mut c_double,
 ) {
-    if p.is_null() { return; }
+    if p.is_null() {
+        return;
+    }
     let id = (*p).functional_id;
-    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
-        if !omega.is_null() { *omega = recipe.cam_omega; }
-        if !alpha.is_null() { *alpha = recipe.cam_alpha; }
-        if !beta.is_null() { *beta = recipe.cam_beta; }
+    if let Some(h) = crate::hyb_nlc_generated::lookup_hyb_nlc(id) {
+        if !omega.is_null() { *omega = h.cam_omega; }
+        if !alpha.is_null() { *alpha = h.cam_alpha; }
+        if !beta.is_null() { *beta = h.cam_beta; }
     } else {
         if !omega.is_null() { *omega = 0.0; }
         if !alpha.is_null() { *alpha = 0.0; }
@@ -571,7 +633,7 @@ pub unsafe extern "C" fn xc_hyb_cam_coef(
     }
 }
 
-/// Returns non-local correlation parameters (nlc_b, nlc_C)
+/// Returns non-local correlation parameters (nlc_b, nlc_C) for any functional
 ///
 /// # Safety
 /// Pointers must be valid or null.
@@ -581,11 +643,13 @@ pub unsafe extern "C" fn xc_nlc_coef(
     nlc_b: *mut c_double,
     nlc_c: *mut c_double,
 ) {
-    if p.is_null() { return; }
+    if p.is_null() {
+        return;
+    }
     let id = (*p).functional_id;
-    if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
-        if !nlc_b.is_null() { *nlc_b = recipe.nlc_b; }
-        if !nlc_c.is_null() { *nlc_c = recipe.nlc_c; }
+    if let Some(h) = crate::hyb_nlc_generated::lookup_hyb_nlc(id) {
+        if !nlc_b.is_null() { *nlc_b = h.nlc_b; }
+        if !nlc_c.is_null() { *nlc_c = h.nlc_c; }
     } else {
         if !nlc_b.is_null() { *nlc_b = 0.0; }
         if !nlc_c.is_null() { *nlc_c = 0.0; }
@@ -658,4 +722,10 @@ pub unsafe extern "C" fn xc_version(
     if !micro.is_null() {
         *micro = 2;
     }
+}
+
+/// Returns null-terminated LibXC-compatible version string ("7.1.2").
+#[unsafe(no_mangle)]
+pub extern "C" fn xc_version_string() -> *const c_char {
+    c"7.1.2".as_ptr()
 }
