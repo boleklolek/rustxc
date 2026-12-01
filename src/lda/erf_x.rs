@@ -66,20 +66,25 @@ impl ErfLdaExchange {
     }
 
     #[inline(always)]
-    fn eval_channel_dual(&self, rho_s: Dual) -> Dual {
+    pub(crate) fn eval_channel_dual_omega(rho_s: Dual, omega: f64) -> Dual {
         if rho_s.val <= MIN_DENSITY {
             return Dual::constant(0.0);
         }
 
         let pi = std::f64::consts::PI;
         let kf = (rho_s * (6.0 * pi * pi)).cbrt();
-        let a = Dual::constant(self.omega) / (kf * 2.0);
+        let a = Dual::constant(omega) / (kf * 2.0);
 
         let att = Self::attenuation_erf_dual(a);
 
         let two_cbrt = 2.0_f64.powf(1.0 / 3.0);
         let rho_4_3 = rho_s.powf(4.0 / 3.0);
         rho_4_3 * att * (-CX_SLATER * two_cbrt)
+    }
+
+    #[inline(always)]
+    fn eval_channel_dual(&self, rho_s: Dual) -> Dual {
+        Self::eval_channel_dual_omega(rho_s, self.omega)
     }
 
     #[inline(always)]

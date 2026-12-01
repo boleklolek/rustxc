@@ -111,6 +111,23 @@ impl VwnCorrelation {
     }
 }
 
+/// Evaluates VWN5 correlation energy per particle as a `Dual` function of `(rs, zeta)`.
+#[inline(always)]
+pub(crate) fn vwn5_dual(rs: Dual, zeta: Dual) -> Dual {
+    let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+    let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
+    let x = rs.sqrt();
+    let ec0 = vwn_kernel(x, &VWN5_PARA);
+    if zeta.val == 0.0 && zeta.der == 0.0 {
+        return ec0;
+    }
+    let ec1 = vwn_kernel(x, &VWN5_FERRO);
+    let ac = vwn_kernel(x, &VWN5_ALPHA);
+    let fz = f_zeta_dual(zeta);
+    let z4 = zeta.powi(4);
+    ec0 + ac * c0 * fz * (Dual::constant(1.0) - z4) + (ec1 - ec0) * fz * z4
+}
+
 impl Functional for VwnCorrelation {
     #[inline(always)]
     fn info(&self) -> &FunctionalInfo {

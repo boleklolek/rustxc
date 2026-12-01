@@ -226,6 +226,44 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_GGA_K_LGAP_GE => Some(FunctionalInstance::Gga(Box::new(
             crate::gga::GgaKinetic::from_id(id, spin).unwrap(),
         ))),
+        ids::XC_HYB_GGA_XC_B97
+        | ids::XC_HYB_GGA_XC_B97_1
+        | ids::XC_HYB_GGA_XC_B97_2
+        | ids::XC_GGA_XC_B97_D
+        | ids::XC_GGA_XC_B97_3C
+        | ids::XC_HYB_GGA_XC_B97_K
+        | ids::XC_HYB_GGA_XC_B97_3
+        | ids::XC_GGA_XC_HCTH_93
+        | ids::XC_GGA_XC_HCTH_120
+        | ids::XC_GGA_XC_HCTH_147
+        | ids::XC_GGA_XC_HCTH_407
+        | ids::XC_HYB_GGA_XC_SB98_1A
+        | ids::XC_HYB_GGA_XC_SB98_1B
+        | ids::XC_HYB_GGA_XC_SB98_1C
+        | ids::XC_HYB_GGA_XC_SB98_2A
+        | ids::XC_HYB_GGA_XC_SB98_2B
+        | ids::XC_HYB_GGA_XC_SB98_2C
+        | ids::XC_GGA_XC_B97_GGA1
+        | ids::XC_GGA_XC_HCTH_P14
+        | ids::XC_GGA_XC_HCTH_P76
+        | ids::XC_GGA_XC_HCTH_407P
+        | ids::XC_HYB_GGA_XC_B97_1P
+        | ids::XC_GGA_XC_HLE16
+        | ids::XC_GGA_XC_DLB97
+        | ids::XC_HYB_GGA_XC_WB97
+        | ids::XC_HYB_GGA_XC_WB97X
+        | ids::XC_HYB_GGA_XC_WB97X_V
+        | ids::XC_HYB_GGA_XC_WB97X_D
+        | ids::XC_HYB_GGA_XC_WB97X_D3
+        | ids::XC_GGA_C_N12
+        | ids::XC_GGA_C_N12_SX
+        | ids::XC_GGA_C_GAM
+        | ids::XC_GGA_C_BMK
+        | ids::XC_GGA_C_TAU_HCTH
+        | ids::XC_GGA_C_HYB_TAU_HCTH
+        | ids::XC_GGA_C_HCTH_A => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::B97Functional::from_id(id, spin).unwrap(),
+        ))),
         ids::XC_GGA_C_P86 => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new(spin)))),
         ids::XC_GGA_C_P86_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_ft(spin)))),
         ids::XC_GGA_C_P86VWN => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_vwn(spin)))),

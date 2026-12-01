@@ -2,6 +2,7 @@
 
 pub mod b86;
 pub mod b88;
+pub mod b97;
 pub mod beefvdw;
 pub mod cap;
 pub mod gg99;
@@ -31,6 +32,7 @@ pub mod zvpbeloc;
 
 pub use b86::B86Exchange;
 pub use b88::Becke88Exchange;
+pub use b97::B97Functional;
 pub use beefvdw::BeefvdwExchange;
 pub use cap::{CapExchange, NcapExchange};
 pub use gg99::Gg99Exchange;
