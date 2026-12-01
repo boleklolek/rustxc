@@ -549,6 +549,31 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_MGGA_C_KCISK
         | ids::XC_MGGA_C_RMGGAC => crate::mgga::MggaBatch5Correlation::from_id(id, spin)
             .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_GDME_NV
+        | ids::XC_MGGA_X_GDME_0
+        | ids::XC_MGGA_X_GDME_KOS
+        | ids::XC_MGGA_X_GDME_VT
+        | ids::XC_MGGA_X_FT98
+        | ids::XC_MGGA_X_JK
+        | ids::XC_MGGA_XC_ZLP
+        | ids::XC_MGGA_XC_CC06
+        | ids::XC_MGGA_XC_LP90 => crate::mgga::MggaBatch6A::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_B00
+        | ids::XC_MGGA_X_BR89_EXPLICIT
+        | ids::XC_MGGA_X_BR89_EXPLICIT_1
+        | ids::XC_MGGA_X_MBRXC_BG
+        | ids::XC_MGGA_X_MBRXH_BG
+        | ids::XC_MGGA_X_MGGAC
+        | ids::XC_MGGA_X_MBR => crate::mgga::MggaBatch6B::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_BJ06
+        | ids::XC_MGGA_X_TB09
+        | ids::XC_MGGA_X_RPP09
+        | ids::XC_MGGA_X_2D_PRHG07
+        | ids::XC_MGGA_X_2D_PRHG07_PRP10
+        | ids::XC_MGGA_X_2D_JS17 => crate::mgga::MggaBatch6C::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
         _ => {
             let recipe = crate::mixed_generated::lookup_mixed_recipe(id)?;
             let info = get_info(id).cloned().expect("FunctionalInfo exists in catalog");
