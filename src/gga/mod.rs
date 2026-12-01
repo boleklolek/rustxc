@@ -2,6 +2,7 @@
 
 pub mod b86;
 pub mod b88;
+pub mod beefvdw;
 pub mod cap;
 pub mod hjs;
 pub mod ityh;
@@ -21,9 +22,11 @@ pub mod ssb_sw;
 pub mod vv10;
 pub mod wc;
 pub mod wpbeh;
+pub mod zvpbeloc;
 
 pub use b86::B86Exchange;
 pub use b88::Becke88Exchange;
+pub use beefvdw::BeefvdwExchange;
 pub use cap::{CapExchange, NcapExchange};
 pub use hjs::HjsExchange;
 pub use ityh::ItyhExchange;
@@ -43,3 +46,4 @@ pub use ssb_sw::SsbSwExchange;
 pub use vv10::Vv10Correlation;
 pub use wc::WcExchange;
 pub use wpbeh::WpbehExchange;
+pub use zvpbeloc::{PbelocCorrelation, PbelocVariant};
