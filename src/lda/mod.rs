@@ -3,6 +3,9 @@
 pub mod classic_c;
 pub mod erf_x;
 pub mod extras_xk;
+pub mod ksdt;
+pub mod low_dim;
+pub mod modern_c;
 pub mod pk09;
 pub mod pw92;
 pub mod pz;
@@ -19,6 +22,9 @@ pub use erf_x::ErfLdaExchange;
 pub use extras_xk::{
     LdaKZp, LdaLp96, LdaX2d, LdaXRel, LdaXScaled, LdaXSloc, LdaXYukawa,
 };
+pub use ksdt::KsdtXc;
+pub use low_dim::{LdaC1dCss, LdaC1dLoos, LdaC2dAmgb, LdaC2dPrm, LdaX1d, LdaXc1dEhwlrg};
+pub use modern_c::{EpcCorrelation, PmgbCorrelation, Teter93Xc, ThFlXc, TihXc, W20Correlation, ZlpXc};
 pub use pk09::Pk09Correlation;
 pub use pw92::Pw92Correlation;
 pub use pz::PzCorrelation;

@@ -83,7 +83,7 @@ impl LdaFunctional for ThomasFermiKinetic {
                     if rtot > MIN_DENSITY {
                         let ta = if ra > MIN_DENSITY { ra.powf(5.0 / 3.0) } else { 0.0 };
                         let tb = if rb > MIN_DENSITY { rb.powf(5.0 / 3.0) } else { 0.0 };
-                        zk[i] = 0.5 * factor * (ta + tb) / rtot;
+                        zk[i] = factor * (ta + tb) / rtot;
                     } else {
                         zk[i] = 0.0;
                     }
@@ -131,7 +131,7 @@ impl LdaFunctional for ThomasFermiKinetic {
                         let tb = if rb > MIN_DENSITY { rb.powf(5.0 / 3.0) } else { 0.0 };
 
                         if let Some(ref mut z) = zk {
-                            z[i] = 0.5 * factor * (ta + tb) / rtot;
+                            z[i] = factor * (ta + tb) / rtot;
                         }
                         if let Some(ref mut v) = vrho {
                             let va = if ra > MIN_DENSITY {

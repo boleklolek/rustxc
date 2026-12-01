@@ -40,6 +40,18 @@ impl WignerCorrelation {
     pub fn new_bj89(spin: Spin) -> Self {
         Self { spin, id: ids::XC_LDA_C_BJ89, a: -0.18647, b: 1.89173 }
     }
+    pub fn new_lp_a(spin: Spin) -> Self {
+        Self { spin, id: ids::XC_LDA_XC_LP_A, a: -0.5351143334498224, b: 0.0 }
+    }
+    pub fn new_lp_b(spin: Spin) -> Self {
+        Self { spin, id: ids::XC_LDA_XC_LP_B, a: -0.5620375447548563, b: 0.013639646243405107 }
+    }
+    pub fn new_ow_lyp(spin: Spin) -> Self {
+        Self { spin, id: ids::XC_LDA_C_OW_LYP, a: -0.08741787146828796, b: 1.777508569912321 }
+    }
+    pub fn new_ow(spin: Spin) -> Self {
+        Self { spin, id: ids::XC_LDA_C_OW, a: -0.09349695077738808, b: 1.777508569912321 }
+    }
 }
 
 impl Functional for WignerCorrelation {
