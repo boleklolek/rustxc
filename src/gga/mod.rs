@@ -5,6 +5,7 @@ pub mod b88;
 pub mod b97;
 pub mod beefvdw;
 pub mod cap;
+pub mod corr_extra;
 pub mod corr_pbe_family;
 pub mod exchange_extra;
 pub mod exchange_special;
@@ -38,6 +39,7 @@ pub use b88::Becke88Exchange;
 pub use b97::B97Functional;
 pub use beefvdw::BeefvdwExchange;
 pub use cap::{CapExchange, NcapExchange};
+pub use corr_extra::{ExtraGgaCorrelation, TozerHandyXc};
 pub use corr_pbe_family::PbeFamilyCorrelation;
 pub use exchange_extra::ExtraGgaExchange;
 pub use exchange_special::{

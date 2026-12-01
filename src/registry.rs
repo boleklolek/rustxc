@@ -353,6 +353,30 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_GGA_C_AM05 => Some(FunctionalInstance::Gga(Box::new(
             crate::gga::PbeFamilyCorrelation::from_id(id, spin).unwrap(),
         ))),
+        ids::XC_GGA_XC_TH1
+        | ids::XC_GGA_XC_TH2
+        | ids::XC_GGA_XC_TH3
+        | ids::XC_GGA_XC_TH4
+        | ids::XC_GGA_XC_TH_FC
+        | ids::XC_GGA_XC_TH_FCFO
+        | ids::XC_GGA_XC_TH_FCO => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::TozerHandyXc::from_id(id, spin).unwrap(),
+        ))),
+        ids::XC_GGA_C_WI
+        | ids::XC_GGA_C_WI0
+        | ids::XC_GGA_C_WL
+        | ids::XC_GGA_C_LM
+        | ids::XC_GGA_C_W94
+        | ids::XC_GGA_C_CS1
+        | ids::XC_GGA_C_TCA
+        | ids::XC_GGA_C_REVTCA
+        | ids::XC_GGA_C_FT97
+        | ids::XC_GGA_C_CHACHIYO
+        | ids::XC_GGA_C_CCDF
+        | ids::XC_GGA_C_PBE_ERF_GWS
+        | ids::XC_HYB_GGA_XC_CASE21 => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::ExtraGgaCorrelation::from_id(id, spin).unwrap(),
+        ))),
         ids::XC_GGA_C_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbesol(spin)))),
         ids::XC_GGA_C_PBEINT => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbeint(spin)))),
         ids::XC_GGA_C_PBE_MOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbe_mol(spin)))),
