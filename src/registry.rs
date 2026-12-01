@@ -264,6 +264,46 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_GGA_C_HCTH_A => Some(FunctionalInstance::Gga(Box::new(
             crate::gga::B97Functional::from_id(id, spin).unwrap(),
         ))),
+        ids::XC_GGA_X_HCTH_A
+        | ids::XC_GGA_X_EV93
+        | ids::XC_GGA_X_ECMV92
+        | ids::XC_GGA_X_Q2D
+        | ids::XC_GGA_X_AK13
+        | ids::XC_GGA_X_LV_RPW86
+        | ids::XC_GGA_X_VMT_GE
+        | ids::XC_GGA_X_VMT_PBE
+        | ids::XC_GGA_X_VMT84_GE
+        | ids::XC_GGA_X_VMT84_PBE
+        | ids::XC_GGA_X_BPCCAC
+        | ids::XC_GGA_X_G96
+        | ids::XC_GGA_X_DK87_R1
+        | ids::XC_GGA_X_DK87_R2
+        | ids::XC_GGA_X_LG93
+        | ids::XC_GGA_X_PBEA
+        | ids::XC_GGA_X_MPBE
+        | ids::XC_GGA_X_BAYESIAN
+        | ids::XC_GGA_X_RGE2
+        | ids::XC_GGA_X_SOGGA11
+        | ids::XC_HYB_GGA_X_SOGGA11_X
+        | ids::XC_GGA_X_C09X
+        | ids::XC_GGA_X_LSPBE
+        | ids::XC_GGA_X_LSRPBE
+        | ids::XC_GGA_X_OL2
+        | ids::XC_GGA_X_HTBS
+        | ids::XC_GGA_X_AIRY
+        | ids::XC_GGA_X_LAG
+        | ids::XC_GGA_X_PBETRANS
+        | ids::XC_GGA_X_CHACHIYO
+        | ids::XC_GGA_X_BKL1
+        | ids::XC_GGA_X_BKL2
+        | ids::XC_GGA_X_DF3_OPT2
+        | ids::XC_GGA_X_S12G
+        | ids::XC_HYB_GGA_X_S12H
+        | ids::XC_GGA_X_SG4
+        | ids::XC_GGA_X_PBEPOW
+        | ids::XC_GGA_X_Q1D => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::ExtraGgaExchange::from_id(id, spin).unwrap(),
+        ))),
         ids::XC_GGA_C_P86 => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new(spin)))),
         ids::XC_GGA_C_P86_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_ft(spin)))),
         ids::XC_GGA_C_P86VWN => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_vwn(spin)))),
