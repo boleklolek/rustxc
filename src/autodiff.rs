@@ -124,6 +124,23 @@ impl Dual {
     }
 
     #[inline(always)]
+    pub fn atanh(self) -> Self {
+        Self {
+            val: self.val.atanh(),
+            der: self.der / (1.0 - self.val * self.val),
+        }
+    }
+
+    #[inline(always)]
+    pub fn pow_dual(self, p: Self) -> Self {
+        if self.val <= 0.0 {
+            Self::constant(0.0)
+        } else {
+            (p * self.ln()).exp()
+        }
+    }
+
+    #[inline(always)]
     pub fn erf(self) -> Self {
         let val = libm::erf(self.val);
         let der = (2.0 / std::f64::consts::PI.sqrt()) * (-self.val * self.val).exp() * self.der;
