@@ -163,6 +163,61 @@ impl Dual {
     }
 
     #[inline(always)]
+    pub fn cosh(self) -> Self {
+        Self {
+            val: self.val.cosh(),
+            der: self.der * self.val.sinh(),
+        }
+    }
+
+    /// Dilogarithm Li_2(x) for x in [-1, 0], with exact derivative -ln(1 - x) / x.
+    #[inline(always)]
+    pub fn dilog(self) -> Self {
+        let x = self.val;
+        let val = if x == 0.0 {
+            0.0
+        } else if x.abs() <= 0.5 {
+            let mut sum = 0.0;
+            let mut term = x;
+            for k in 1..=60 {
+                let kf = k as f64;
+                let add = term / (kf * kf);
+                sum += add;
+                if add.abs() <= 1e-17 * sum.abs().max(1e-30) {
+                    break;
+                }
+                term *= x;
+            }
+            sum
+        } else {
+            // x in [-1, -0.5): Li_2(x) = -Li_2(x/(x-1)) - 0.5 * ln^2(1 - x)
+            let w = x / (x - 1.0);
+            let mut sum = 0.0;
+            let mut term = w;
+            for k in 1..=60 {
+                let kf = k as f64;
+                let add = term / (kf * kf);
+                sum += add;
+                if add.abs() <= 1e-17 * sum.abs().max(1e-30) {
+                    break;
+                }
+                term *= w;
+            }
+            let l = (-x).ln_1p();
+            -sum - 0.5 * l * l
+        };
+        let d = if x.abs() < 1e-12 {
+            1.0 + 0.5 * x + x * x / 3.0
+        } else {
+            -(-x).ln_1p() / x
+        };
+        Self {
+            val,
+            der: self.der * d,
+        }
+    }
+
+    #[inline(always)]
     pub fn atan(self) -> Self {
         Self {
             val: self.val.atan(),
