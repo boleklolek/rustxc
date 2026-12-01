@@ -290,7 +290,7 @@ impl PmgbCorrelation {
     }
 
     #[inline(always)]
-    fn f_pw_dual(rs: Dual, zeta: Dual, modified: bool) -> Dual {
+    pub(crate) fn f_pw_dual(rs: Dual, zeta: Dual, modified: bool) -> Dual {
         let (a0, a1, aa, fz20) = if modified {
             (0.0310907, 0.01554535, 0.0168869, 1.7099209341613656)
         } else {

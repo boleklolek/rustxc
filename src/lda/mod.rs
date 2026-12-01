@@ -20,7 +20,7 @@ pub use classic_c::{
 };
 pub use erf_x::ErfLdaExchange;
 pub use extras_xk::{
-    LdaKZp, LdaLp96, LdaX2d, LdaXRel, LdaXScaled, LdaXSloc, LdaXYukawa,
+    HybLdaBn05, LdaKZp, LdaLp96, LdaX2d, LdaXRel, LdaXScaled, LdaXSloc, LdaXYukawa,
 };
 pub use ksdt::KsdtXc;
 pub use low_dim::{LdaC1dCss, LdaC1dLoos, LdaC2dAmgb, LdaC2dPrm, LdaX1d, LdaXc1dEhwlrg};

@@ -104,6 +104,8 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_LDA_C_RPW92 => Some(FunctionalInstance::Lda(Box::new(Pw92Correlation::new_rpw92(spin)))),
         ids::XC_LDA_K_TF => Some(FunctionalInstance::Lda(Box::new(ThomasFermiKinetic::new(spin)))),
         ids::XC_LDA_X_ERF => Some(FunctionalInstance::Lda(Box::new(crate::lda::ErfLdaExchange::new(spin)))),
+        ids::XC_HYB_LDA_X_ERF => Some(FunctionalInstance::Lda(Box::new(crate::lda::ErfLdaExchange::new_hyb(spin)))),
+        ids::XC_HYB_LDA_XC_BN05 => Some(FunctionalInstance::Lda(Box::new(crate::lda::HybLdaBn05::new(spin)))),
         ids::XC_GGA_X_PBE => Some(FunctionalInstance::Gga(Box::new(PbeExchange::new(spin)))),
         ids::XC_GGA_X_PBE_R => Some(FunctionalInstance::Gga(Box::new(PbeExchange::with_params(spin, 1.245, 0.2195149727645171)))),
         ids::XC_GGA_X_B88 => Some(FunctionalInstance::Gga(Box::new(Becke88Exchange::new(spin)))),

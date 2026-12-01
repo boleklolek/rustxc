@@ -289,53 +289,92 @@ impl LdaFunctional for LdaXYukawa {
         self.eval_exc_vxc(np, rho, Some(zk), None);
     }
     fn eval_exc_vxc(&self, np: usize, rho: &[f64], zk: Option<&mut [f64]>, vrho: Option<&mut [f64]>) {
-        let a_cnst = (4.0 / (9.0 * PI)).cbrt() * self.omega * 0.5;
+        let omega = self.omega;
+        eval_lda_from_rho_zeta(self.spin, np, rho, zk, vrho, |rtot, zeta| {
+            lda_x_yukawa_dual(rtot, zeta, omega)
+        });
+    }
+    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
+}
+
+#[inline(always)]
+pub(crate) fn lda_x_yukawa_dual(rtot: Dual, zeta: Dual, omega: f64) -> Dual {
+    let a_cnst = (4.0 / (9.0 * PI)).cbrt() * omega * 0.5;
+    let rs = rs_3d_dual(rtot);
+    let mut sum = Dual::constant(0.0);
+    for sgn in [1.0, -1.0] {
+        let zp = zeta * sgn;
+        if 1.0 + zp.val <= 1e-15 {
+            continue;
+        }
+        let opz = zp + 1.0;
+        let a = rs * a_cnst / opz.cbrt();
+        let att = if a.val < 1e-4 {
+            let a2 = a * a;
+            Dual::constant(1.0) - a * (4.0 * PI / 3.0) + a2 * (2.0 + 4.0 * (-a.ln()))
+        } else if a.val > 5.0 {
+            let y2 = Dual::constant(1.0) / (a * a);
+            let y = Dual::constant(1.0) / a;
+            let mut atan_t3 = Dual::constant(0.0);
+            let mut p = y * y2 * y2;
+            for k in 2..=12 {
+                let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+                atan_t3 = atan_t3 + p * (sign / (2 * k + 1) as f64);
+                p = p * y2;
+            }
+            let mut log_t3 = Dual::constant(0.0);
+            let mut yk = y2.powi(4);
+            for k in 4..=14 {
+                let sign = if k % 2 == 1 { 1.0 } else { -1.0 };
+                log_t3 = log_t3 + yk * (sign / k as f64);
+                yk = yk * y2;
+            }
+            y2 / 9.0 + y2 * y2 * (2.0 / 3.0)
+                - a * atan_t3 * (8.0 / 3.0)
+                + a * a * (a * a + 3.0) * log_t3 * (2.0 / 3.0)
+        } else {
+            let a2 = a * a;
+            let inv_a2 = Dual::constant(1.0) / a2;
+            let aux1 = (Dual::constant(1.0) / a).atan();
+            let aux2 = inv_a2.ln_1p();
+            let xm = inv_a2 - aux2;
+            Dual::constant(1.0) - a * (aux1 + a * (a2 * xm - aux2 * 3.0) * 0.25) * (8.0 / 3.0)
+        };
+        let lda_x_s = rtot.cbrt() * opz.powf(4.0 / 3.0) * (-0.5 * CX_SLATER);
+        sum = sum + lda_x_s * att;
+    }
+    sum
+}
+
+/// Baer and Neuhauser 2005 range-separated LDA hybrid (XC_HYB_LDA_XC_BN05, ID = 588)
+#[derive(Debug, Clone)]
+pub struct HybLdaBn05 {
+    spin: Spin,
+    omega: f64,
+}
+
+impl HybLdaBn05 {
+    pub fn new(spin: Spin) -> Self { Self { spin, omega: 1.0 } }
+}
+
+impl Functional for HybLdaBn05 {
+    fn info(&self) -> &FunctionalInfo {
+        lookup_info_by_id(ids::XC_HYB_LDA_XC_BN05).expect("XC_HYB_LDA_XC_BN05 info exists")
+    }
+    fn spin(&self) -> Spin { self.spin }
+}
+
+impl LdaFunctional for HybLdaBn05 {
+    fn eval_exc(&self, np: usize, rho: &[f64], zk: &mut [f64]) {
+        self.eval_exc_vxc(np, rho, Some(zk), None);
+    }
+    fn eval_exc_vxc(&self, np: usize, rho: &[f64], zk: Option<&mut [f64]>, vrho: Option<&mut [f64]>) {
+        let omega = self.omega;
         eval_lda_from_rho_zeta(self.spin, np, rho, zk, vrho, |rtot, zeta| {
             let rs = rs_3d_dual(rtot);
-            let mut sum = Dual::constant(0.0);
-            for sgn in [1.0, -1.0] {
-                let zp = zeta * sgn;
-                if 1.0 + zp.val <= 1e-15 {
-                    continue;
-                }
-                let opz = zp + 1.0;
-                let a = rs * a_cnst / opz.cbrt();
-                let att = if a.val < 1e-4 {
-                    // 1 - 8/3*a*(pi/2 - a + ...)
-                    let a2 = a * a;
-                    Dual::constant(1.0) - a * (4.0 * PI / 3.0) + a2 * (2.0 + 4.0 * (-a.ln()))
-                } else if a.val > 5.0 {
-                    let y2 = Dual::constant(1.0) / (a * a);
-                    let y = Dual::constant(1.0) / a;
-                    let mut atan_t3 = Dual::constant(0.0);
-                    let mut p = y * y2 * y2;
-                    for k in 2..=12 {
-                        let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-                        atan_t3 = atan_t3 + p * (sign / (2 * k + 1) as f64);
-                        p = p * y2;
-                    }
-                    let mut log_t3 = Dual::constant(0.0);
-                    let mut yk = y2.powi(4);
-                    for k in 4..=14 {
-                        let sign = if k % 2 == 1 { 1.0 } else { -1.0 };
-                        log_t3 = log_t3 + yk * (sign / k as f64);
-                        yk = yk * y2;
-                    }
-                    y2 / 9.0 + y2 * y2 * (2.0 / 3.0)
-                        - a * atan_t3 * (8.0 / 3.0)
-                        + a * a * (a * a + 3.0) * log_t3 * (2.0 / 3.0)
-                } else {
-                    let a2 = a * a;
-                    let inv_a2 = Dual::constant(1.0) / a2;
-                    let aux1 = (Dual::constant(1.0) / a).atan();
-                    let aux2 = inv_a2.ln_1p();
-                    let xm = inv_a2 - aux2;
-                    Dual::constant(1.0) - a * (aux1 + a * (a2 * xm - aux2 * 3.0) * 0.25) * (8.0 / 3.0)
-                };
-                let lda_x_s = rtot.cbrt() * opz.powf(4.0 / 3.0) * (-0.5 * CX_SLATER);
-                sum = sum + lda_x_s * att;
-            }
-            sum
+            let ex = lda_x_yukawa_dual(rtot, zeta, omega);
+            let ec = crate::lda::modern_c::PmgbCorrelation::f_pw_dual(rs, zeta, true);
+            ex + ec * 3.4602 / (rs * rs - rs * 0.9 + 3.2)
         });
     }
     fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}

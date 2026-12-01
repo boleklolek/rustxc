@@ -13,6 +13,7 @@ use crate::types::{FunctionalInfo, Spin};
 
 #[derive(Debug, Clone)]
 pub struct ErfLdaExchange {
+    id: i32,
     spin: Spin,
     omega: f64,
 }
@@ -22,8 +23,12 @@ impl ErfLdaExchange {
         Self::with_omega(spin, 0.3)
     }
 
+    pub fn new_hyb(spin: Spin) -> Self {
+        Self { id: 653, spin, omega: 0.3 }
+    }
+
     pub fn with_omega(spin: Spin, omega: f64) -> Self {
-        Self { spin, omega }
+        Self { id: 546, spin, omega }
     }
 
     pub fn omega(&self) -> f64 {
@@ -91,7 +96,7 @@ impl ErfLdaExchange {
 
 impl Functional for ErfLdaExchange {
     fn info(&self) -> &FunctionalInfo {
-        lookup_info_by_id(546).expect("XC_LDA_X_ERF info must exist")
+        lookup_info_by_id(self.id).expect("XC_LDA_X_ERF info must exist")
     }
 
     fn spin(&self) -> Spin {
