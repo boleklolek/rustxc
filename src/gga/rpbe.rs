@@ -60,6 +60,10 @@ impl RpbeExchange {
         }
     }
 
+    pub fn with_params(spin: Spin, kappa: f64, mu: f64) -> Self {
+        Self { spin, kappa, mu }
+    }
+
     #[inline(always)]
     fn eval_point_unpolarized(&self, rho: f64, sigma: f64) -> (f64, f64, f64) {
         if rho <= MIN_DENSITY {

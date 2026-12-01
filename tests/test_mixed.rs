@@ -1,5 +1,6 @@
 use approx::assert_relative_eq;
 use rustxc::registry::{create_functional, ids, FunctionalInstance};
+use rustxc::traits::GgaFunctional;
 use rustxc::types::Spin;
 
 #[test]
@@ -31,15 +32,9 @@ fn test_mixed_pbe_full_xc() {
         Some(&mut vsigma),
     );
 
-    // Separately compute PBE_X and PBE_C
-    let pbe_x = match create_functional(ids::XC_GGA_X_PBE, Spin::Unpolarized).unwrap() {
-        FunctionalInstance::Gga(g) => g,
-        _ => unreachable!(),
-    };
-    let pbe_c = match create_functional(ids::XC_GGA_C_PBE, Spin::Unpolarized).unwrap() {
-        FunctionalInstance::Gga(g) => g,
-        _ => unreachable!(),
-    };
+    // Separately compute PBE_X and PBE_C with oPBE-D's exact LibXC parameters
+    let pbe_x = rustxc::gga::PbeExchange::with_params(Spin::Unpolarized, 1.2010, 0.21198);
+    let pbe_c = rustxc::gga::PbeCorrelation::with_params(Spin::Unpolarized, 0.04636);
 
     let mut zk_x = [0.0_f64; 2];
     let mut vrho_x = [0.0_f64; 2];

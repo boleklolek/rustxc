@@ -38,6 +38,13 @@ impl OptxExchange {
         }
     }
 
+    pub fn with_params(spin: Spin, a: f64, b: f64, gamma: f64) -> Self {
+        Self {
+            spin,
+            params: OptxParams { a, b, gamma },
+        }
+    }
+
     /// Evaluates energy density and derivatives for a single spin channel
     ///
     /// For channel $\sigma$: $\rho = 2 \rho_\sigma$, $\sigma = 4 \sigma_{\sigma\sigma}$.

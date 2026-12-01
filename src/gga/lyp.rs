@@ -66,6 +66,10 @@ impl LypCorrelation {
         }
     }
 
+    pub fn with_params(spin: Spin, a: f64, b: f64, c: f64, d: f64) -> Self {
+        Self { id: ids::XC_GGA_C_LYP, spin, a, b, c, d }
+    }
+
     #[inline(always)]
     fn cf(&self) -> f64 {
         0.3 * (3.0 * std::f64::consts::PI * std::f64::consts::PI).powf(2.0 / 3.0)

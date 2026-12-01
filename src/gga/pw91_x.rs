@@ -94,6 +94,25 @@ impl Pw91Exchange {
         }
     }
 
+    pub fn with_mpw_params(spin: Spin, bt: f64, alpha: f64, expo: f64) -> Self {
+        let x2s = crate::gga::X2S_SPIN;
+        let x_factor_c = 0.9305257363491000250020102180716672510262;
+        let beta = 5.0 * (36.0 * std::f64::consts::PI).powf(-5.0 / 3.0);
+        Self {
+            spin,
+            id: 119,
+            params: Pw91Params {
+                a: 6.0 * bt / x2s,
+                b: 1.0 / x2s,
+                c: bt / (x_factor_c * x2s * x2s),
+                d: -(bt - beta) / (x_factor_c * x2s * x2s),
+                f: 1.0e-6 / (x_factor_c * x2s.powf(expo)),
+                alpha,
+                expo,
+            },
+        }
+    }
+
     #[inline(always)]
     fn eval_point_unpolarized(&self, rho: f64, sigma: f64) -> (f64, f64, f64) {
         if rho <= MIN_DENSITY {
