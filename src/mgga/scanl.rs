@@ -5,31 +5,30 @@
 //! Follows `maple/mgga_exc/mgga_c_scanl.mpl` of LibXC 7.1.2:
 //!
 //!   alpha = [ sum_s sigma_ss/(8 rho_s) - sigma/(8 rho) + K sum_s a_s rho_s^{5/3} ]
-//!           / ( K sum_s rho_s^{5/3} ),   a_s = pc07_alpha(x_s, u_s)
+//!           / ( K sum_s rho_s^{5/3} ),   a_s = pc07_alpha(p_s, q_s)
 //!
 //! References:
 //! - D. Mejia-Rodriguez and S. B. Trickey, Phys. Rev. A 96, 052512 (2017)
 //! - D. Mejia-Rodriguez and S. B. Trickey, Phys. Rev. B 98, 115161 (2018)
 
-use std::f64::consts::PI;
-
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::MIN_DENSITY;
-use crate::lda::Pw92Correlation;
+use crate::constants::{K_FACTOR_C, MIN_DENSITY, X2S_SPIN_SQ};
+use crate::lda::pw92::PARAMS_PW_MOD;
+use crate::mgga::common::{g_pw92_dv, pw92_mod_dv, rs_3d_dv};
 use crate::mgga::scan::ScanCorrelation;
-use crate::traits::{Functional, LdaFunctional, MggaFunctional};
+use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
-/// PC07 iso-orbital indicator `alpha(x, u)` (cancellation-free form of LibXC).
-///
-/// `x = |grad rho_s| / rho_s^{4/3}`, `u = lapl_s / rho_s^{5/3}`.
+/// PC07 iso-orbital indicator `alpha(p, q)` (cancellation-free form of LibXC),
+/// where `p = X2S_SPIN^2 * sigma_s / rho_s^(8/3)` and `q = X2S_SPIN^2 * lapl_s / rho_s^(5/3)`.
 #[inline(always)]
-pub fn pc07_alpha_dual(x: Dual, u: Dual, a: f64, b: f64) -> Dual {
-    let x2s = 1.0 / (2.0 * (6.0 * PI * PI).powf(1.0 / 3.0));
-    let p = x * x * (x2s * x2s);
-    let q = u * (x2s * x2s);
-
+pub(crate) fn pc07_alpha_dv<const N: usize>(
+    p: DualVec<N>,
+    q: DualVec<N>,
+    a: f64,
+    b: f64,
+) -> DualVec<N> {
     let delta = q * q * (8.0 / 81.0) - p * q * (1.0 / 9.0) + p * p * (8.0 / 243.0);
     let fw = p * (5.0 / 3.0);
     let ge4 = p * (5.0 / 27.0) + q * (20.0 / 9.0) + delta + 1.0;
@@ -46,13 +45,13 @@ pub fn pc07_alpha_dual(x: Dual, u: Dual, a: f64, b: f64) -> Dual {
     let zlo = a / 40.0;
     let zhi = 39.0 * a / 40.0;
     let fab = if z.val <= zlo {
-        Dual::constant(0.0)
+        DualVec::constant(0.0)
     } else if z.val >= zhi {
-        Dual::constant(1.0)
+        DualVec::constant(1.0)
     } else {
-        let e_hi = (Dual::constant(-a) / (Dual::constant(a) - z)).exp();
-        let e_lo = (Dual::constant(-a) / z).exp();
-        (Dual::constant(-a * b) / z).exp() * (e_hi + 1.0).powf(b) / (e_lo + e_hi).powf(b)
+        let e_hi = (DualVec::constant(-a) / (DualVec::constant(a) - z)).exp();
+        let e_lo = (DualVec::constant(-a) / z).exp();
+        (DualVec::constant(-a * b) / z).exp() * (e_hi + 1.0).powf(b) / (e_lo + e_hi).powf(b)
     };
     z * fab
 }
@@ -63,7 +62,6 @@ pub struct ScanlCorrelation {
     pc07_a: f64,
     pc07_b: f64,
     scan: ScanCorrelation,
-    pw92: Pw92Correlation,
 }
 
 impl ScanlCorrelation {
@@ -73,46 +71,7 @@ impl ScanlCorrelation {
             pc07_a: 1.784720,
             pc07_b: 0.258304,
             scan: ScanCorrelation::new(spin),
-            pw92: Pw92Correlation::new_mod(spin),
         }
-    }
-
-    /// Energy per particle from spin-resolved inputs (all as dual numbers).
-    #[allow(clippy::too_many_arguments)]
-    #[inline(always)]
-    fn eps_dual(
-        &self,
-        ra: Dual,
-        rb: Dual,
-        saa: Dual,
-        sab: Dual,
-        sbb: Dual,
-        la: Dual,
-        lb: Dual,
-        ec_pw: Dual,
-    ) -> Dual {
-        let rtot = ra + rb;
-        if rtot.val <= MIN_DENSITY {
-            return Dual::constant(0.0);
-        }
-        let zeta = (ra - rb) / rtot;
-        let stot = saa + sab * 2.0 + sbb;
-        let k = 0.3 * (6.0 * PI * PI).powf(2.0 / 3.0);
-
-        let mut num = -stot / (rtot * 8.0);
-        let mut den = Dual::constant(0.0);
-        for (r, s, l) in [(ra, saa, la), (rb, sbb, lb)] {
-            if r.val > MIN_DENSITY {
-                let r53 = r.powf(5.0 / 3.0);
-                let x = s.sqrt() / r.powf(4.0 / 3.0);
-                let u = l / r53;
-                let a_s = pc07_alpha_dual(x, u, self.pc07_a, self.pc07_b);
-                num = num + s / (r * 8.0) + a_s * r53 * k;
-                den = den + r53 * k;
-            }
-        }
-        let alpha = num / den;
-        self.scan.eval_point_alpha_dual(rtot, zeta, stot, ec_pw, alpha)
     }
 }
 
@@ -150,108 +109,126 @@ impl MggaFunctional for ScanlCorrelation {
         mut vrho: Option<&mut [f64]>,
         mut vsigma: Option<&mut [f64]>,
         mut vlapl: Option<&mut [f64]>,
-        mut vtau: Option<&mut [f64]>,
+        vtau: Option<&mut [f64]>,
     ) {
-        const CHUNK: usize = 256;
-        let nch = self.spin.channels();
-        let mut ec_lda = [0.0; CHUNK];
-        let mut vlda = [0.0; 2 * CHUNK];
-        let need_v = vrho.is_some() || vsigma.is_some() || vlapl.is_some();
+        if let Some(vt) = vtau {
+            vt[..np * self.spin.channels()].fill(0.0);
+        }
 
-        let mut offset = 0;
-        while offset < np {
-            let len = (np - offset).min(CHUNK);
-            let r_chunk = &rho[offset * nch..(offset + len) * nch];
-            self.pw92.eval_exc_vxc(
-                len,
-                r_chunk,
-                Some(&mut ec_lda[..len]),
-                Some(&mut vlda[..len * nch]),
-            );
-
-            for i in 0..len {
-                let gi = offset + i;
-                if let Some(vt) = vtau.as_deref_mut() {
-                    for s in 0..nch {
-                        vt[nch * gi + s] = 0.0;
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut v) = vrho { v[i] = 0.0; }
+                        if let Some(ref mut v) = vsigma { v[i] = 0.0; }
+                        if let Some(ref mut v) = vlapl { v[i] = 0.0; }
+                        continue;
                     }
+                    let s = sigma[i].max(0.0);
+                    let l = lapl.map_or(0.0, |v| v[i]);
+
+                    let rv = DualVec::<3>::var(r, 0);
+                    let sv = DualVec::<3>::var(s, 1);
+                    let lv = DualVec::<3>::var(l, 2);
+
+                    let rs_chan = rv * 0.5;
+                    let r43 = rs_chan.powf(4.0 / 3.0);
+                    let r53 = rs_chan * rs_chan.powf(2.0 / 3.0);
+                    let p = (sv * 0.25) / (r43 * r43) * X2S_SPIN_SQ;
+                    let q = (lv * 0.5) / r53 * X2S_SPIN_SQ;
+                    let alpha = pc07_alpha_dv(p, q, self.pc07_a, self.pc07_b);
+
+                    let ec_pw = g_pw92_dv(rs_3d_dv(rv), &PARAMS_PW_MOD.para);
+                    let eps = self.scan.eval_point_alpha_dv(
+                        rv,
+                        DualVec::constant(0.0),
+                        sv,
+                        ec_pw,
+                        alpha,
+                    );
+                    let e = rv * eps;
+
+                    if let Some(ref mut z) = zk { z[i] = eps.val; }
+                    if let Some(ref mut v) = vrho { v[i] = e.der[0]; }
+                    if let Some(ref mut v) = vsigma { v[i] = e.der[1]; }
+                    if let Some(ref mut v) = vlapl { v[i] = e.der[2]; }
                 }
-                match self.spin {
-                    Spin::Unpolarized => {
-                        let r = rho[gi];
-                        let s = sigma[gi];
-                        let l = lapl.map_or(0.0, |v| v[gi]);
-                        if r <= MIN_DENSITY {
-                            if let Some(z) = zk.as_deref_mut() { z[gi] = 0.0; }
-                            if let Some(v) = vrho.as_deref_mut() { v[gi] = 0.0; }
-                            if let Some(v) = vsigma.as_deref_mut() { v[gi] = 0.0; }
-                            if let Some(v) = vlapl.as_deref_mut() { v[gi] = 0.0; }
-                            continue;
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    let rt = ra + rb;
+                    if rt <= MIN_DENSITY {
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut v) = vrho {
+                            v[2 * i] = 0.0;
+                            v[2 * i + 1] = 0.0;
                         }
-                        let elda = ec_lda[i];
-                        let ev = |dr: f64, ds: f64, dl: f64| {
-                            let de_lda = dr * (vlda[i] - elda) / r;
-                            self.eps_dual(
-                                Dual::new(0.5 * r, 0.5 * dr),
-                                Dual::new(0.5 * r, 0.5 * dr),
-                                Dual::new(0.25 * s, 0.25 * ds),
-                                Dual::new(0.25 * s, 0.25 * ds),
-                                Dual::new(0.25 * s, 0.25 * ds),
-                                Dual::new(0.5 * l, 0.5 * dl),
-                                Dual::new(0.5 * l, 0.5 * dl),
-                                Dual::new(elda, de_lda),
-                            )
-                        };
-                        let e0 = ev(0.0, 0.0, 0.0).val;
-                        if let Some(z) = zk.as_deref_mut() { z[gi] = e0; }
-                        if need_v {
-                            if let Some(v) = vrho.as_deref_mut() { v[gi] = e0 + r * ev(1.0, 0.0, 0.0).der; }
-                            if let Some(v) = vsigma.as_deref_mut() { v[gi] = r * ev(0.0, 1.0, 0.0).der; }
-                            if let Some(v) = vlapl.as_deref_mut() { v[gi] = r * ev(0.0, 0.0, 1.0).der; }
+                        if let Some(ref mut v) = vsigma {
+                            v[3 * i] = 0.0;
+                            v[3 * i + 1] = 0.0;
+                            v[3 * i + 2] = 0.0;
+                        }
+                        if let Some(ref mut v) = vlapl {
+                            v[2 * i] = 0.0;
+                            v[2 * i + 1] = 0.0;
+                        }
+                        continue;
+                    }
+                    let saa = sigma[3 * i].max(0.0);
+                    let sab = sigma[3 * i + 1];
+                    let sbb = sigma[3 * i + 2].max(0.0);
+                    let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * i], v[2 * i + 1]));
+
+                    let rav = DualVec::<7>::var(ra, 0);
+                    let rbv = DualVec::<7>::var(rb, 1);
+                    let saav = DualVec::<7>::var(saa, 2);
+                    let sabv = DualVec::<7>::var(sab, 3);
+                    let sbbv = DualVec::<7>::var(sbb, 4);
+                    let lav = DualVec::<7>::var(la, 5);
+                    let lbv = DualVec::<7>::var(lb, 6);
+
+                    let rtot = rav + rbv;
+                    let zeta = (rav - rbv) / rtot;
+                    let stot = saav + sabv * 2.0 + sbbv;
+
+                    let mut num = -stot / (rtot * 8.0);
+                    let mut den = DualVec::constant(0.0);
+                    for (r, s, l) in [(rav, saav, lav), (rbv, sbbv, lbv)] {
+                        if r.val > MIN_DENSITY {
+                            let r43 = r.powf(4.0 / 3.0);
+                            let r53 = r * r.powf(2.0 / 3.0);
+                            let p = (s / (r43 * r43)) * X2S_SPIN_SQ;
+                            let q = (l / r53) * X2S_SPIN_SQ;
+                            let a_s = pc07_alpha_dv(p, q, self.pc07_a, self.pc07_b);
+                            num = num + s / (r * 8.0) + a_s * r53 * K_FACTOR_C;
+                            den += r53 * K_FACTOR_C;
                         }
                     }
-                    Spin::Polarized => {
-                        let (ra, rb) = (rho[2 * gi], rho[2 * gi + 1]);
-                        let (saa, sab, sbb) = (sigma[3 * gi], sigma[3 * gi + 1], sigma[3 * gi + 2]);
-                        let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * gi], v[2 * gi + 1]));
-                        let rt = ra + rb;
-                        if rt <= MIN_DENSITY {
-                            if let Some(z) = zk.as_deref_mut() { z[gi] = 0.0; }
-                            if let Some(v) = vrho.as_deref_mut() { v[2 * gi] = 0.0; v[2 * gi + 1] = 0.0; }
-                            if let Some(v) = vsigma.as_deref_mut() { v[3 * gi..3 * gi + 3].fill(0.0); }
-                            if let Some(v) = vlapl.as_deref_mut() { v[2 * gi] = 0.0; v[2 * gi + 1] = 0.0; }
-                            continue;
-                        }
-                        let elda = ec_lda[i];
-                        let base = [ra, rb, saa, sab, sbb, la, lb];
-                        let ev = |k: Option<usize>| {
-                            let d = |j: usize| Dual::new(base[j], if Some(j) == k { 1.0 } else { 0.0 });
-                            let de_lda = match k {
-                                Some(0) => (vlda[2 * i] - elda) / rt,
-                                Some(1) => (vlda[2 * i + 1] - elda) / rt,
-                                _ => 0.0,
-                            };
-                            self.eps_dual(d(0), d(1), d(2), d(3), d(4), d(5), d(6), Dual::new(elda, de_lda))
-                        };
-                        let e0 = ev(None).val;
-                        if let Some(z) = zk.as_deref_mut() { z[gi] = e0; }
-                        if need_v {
-                            if let Some(v) = vrho.as_deref_mut() {
-                                v[2 * gi] = e0 + rt * ev(Some(0)).der;
-                                v[2 * gi + 1] = e0 + rt * ev(Some(1)).der;
-                            }
-                            if let Some(v) = vsigma.as_deref_mut() {
-                                for j in 0..3 { v[3 * gi + j] = rt * ev(Some(2 + j)).der; }
-                            }
-                            if let Some(v) = vlapl.as_deref_mut() {
-                                v[2 * gi] = rt * ev(Some(5)).der;
-                                v[2 * gi + 1] = rt * ev(Some(6)).der;
-                            }
-                        }
+                    let alpha = num / den;
+                    let ec_pw = pw92_mod_dv(rs_3d_dv(rtot), zeta);
+                    let eps = self.scan.eval_point_alpha_dv(rtot, zeta, stot, ec_pw, alpha);
+                    let e = rtot * eps;
+
+                    if let Some(ref mut z) = zk { z[i] = eps.val; }
+                    if let Some(ref mut v) = vrho {
+                        v[2 * i] = e.der[0];
+                        v[2 * i + 1] = e.der[1];
+                    }
+                    if let Some(ref mut v) = vsigma {
+                        v[3 * i] = e.der[2];
+                        v[3 * i + 1] = e.der[3];
+                        v[3 * i + 2] = e.der[4];
+                    }
+                    if let Some(ref mut v) = vlapl {
+                        v[2 * i] = e.der[5];
+                        v[2 * i + 1] = e.der[6];
                     }
                 }
             }
-            offset += len;
         }
     }
 }
