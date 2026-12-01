@@ -480,6 +480,30 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_MGGA_C_REVM11
         | ids::XC_MGGA_C_CF22D => crate::mgga::MinnesotaCorrelation::from_id(id, spin)
             .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_R2SCAN01
+        | ids::XC_MGGA_X_RSCAN
+        | ids::XC_MGGA_X_RPPSCAN
+        | ids::XC_MGGA_X_R4SCAN
+        | ids::XC_MGGA_X_SCANL
+        | ids::XC_MGGA_X_REVSCANL
+        | ids::XC_MGGA_X_R2SCANL
+        | ids::XC_MGGA_X_MSCAN
+        | ids::XC_HYB_MGGA_X_WR2SCAN => crate::mgga::ScanFamilyExchange::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_C_R2SCAN01
+        | ids::XC_MGGA_C_RSCAN
+        | ids::XC_MGGA_C_RPPSCAN
+        | ids::XC_MGGA_C_R2SCANL
+        | ids::XC_MGGA_C_MSCAN => crate::mgga::ScanFamilyCorrelation::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_MS2B
+        | ids::XC_MGGA_X_MSPBEL
+        | ids::XC_MGGA_X_RMSPBEL
+        | ids::XC_MGGA_X_MSRPBEL
+        | ids::XC_MGGA_X_RMSRPBEL
+        | ids::XC_MGGA_X_MSB86BL
+        | ids::XC_MGGA_X_RMSB86BL => crate::mgga::MsFamilyExchange::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
         _ => {
             if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
                 let info = get_info(id).cloned().expect("FunctionalInfo exists for all 702 functionals");

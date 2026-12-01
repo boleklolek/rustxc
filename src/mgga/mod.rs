@@ -10,12 +10,14 @@ pub mod mgga_k;
 pub mod minnesota_c;
 pub mod minnesota_x;
 pub mod ms;
+pub mod ms_family;
 pub mod mvs;
 pub mod pjs18;
 pub mod r2scan;
 pub mod r2scan_c;
 pub mod rlda;
 pub mod scan;
+pub mod scan_family;
 pub mod scanl;
 pub mod tpss;
 pub mod tpss_c;
@@ -31,12 +33,14 @@ pub use mgga_k::MggaKinetic;
 pub use minnesota_c::MinnesotaCorrelation;
 pub use minnesota_x::MinnesotaExchange;
 pub use ms::{MsExchange, MsVariant};
+pub use ms_family::MsFamilyExchange;
 pub use mvs::MvsExchange;
 pub use pjs18::Pjs18Exchange;
 pub use r2scan::R2scanExchange;
 pub use r2scan_c::R2scanCorrelation;
 pub use rlda::{RldaExchange, RldaVariant};
 pub use scan::{ScanCorrelation, ScanExchange};
+pub use scan_family::{ScanFamilyCorrelation, ScanFamilyExchange};
 pub use scanl::ScanlCorrelation;
 pub use tpss::{TpssExchange, TpssVariant};
 pub use tpss_c::{TpssCorrelation, TpssCorrelationVariant};
@@ -480,6 +484,115 @@ pub(crate) fn eval_mgga_c_dualvec<FU, FP>(
                 if let Some(ref mut vt) = vtau {
                     vt[2 * i] = res.der[5];
                     vt[2 * i + 1] = res.der[6];
+                }
+            }
+        }
+    }
+}
+
+/// Evaluates a general Laplacian-dependent MGGA functional WITHOUT FHC clamping
+/// (for deorbitalized / Laplacian-only functionals where `XC_FLAGS_NEEDS_TAU` is false).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_mgga_lapl_no_fhc_dualvec<FU, FP>(
+    spin: Spin,
+    np: usize,
+    rho: &[f64],
+    sigma: &[f64],
+    lapl: Option<&[f64]>,
+    mut zk: Option<&mut [f64]>,
+    mut vrho: Option<&mut [f64]>,
+    mut vsigma: Option<&mut [f64]>,
+    mut vlapl: Option<&mut [f64]>,
+    mut vtau: Option<&mut [f64]>,
+    f_unpol: FU,
+    f_pol: FP,
+) where
+    FU: Fn(DualVec<3>, DualVec<3>, DualVec<3>) -> DualVec<3>,
+    FP: Fn(
+        DualVec<7>,
+        DualVec<7>,
+        DualVec<7>,
+        DualVec<7>,
+        DualVec<7>,
+        DualVec<7>,
+        DualVec<7>,
+    ) -> DualVec<7>,
+{
+    match spin {
+        Spin::Unpolarized => {
+            for i in 0..np {
+                let r = rho[i];
+                if r <= MIN_DENSITY {
+                    if let Some(ref mut z) = zk { z[i] = 0.0; }
+                    if let Some(ref mut vr) = vrho { vr[i] = 0.0; }
+                    if let Some(ref mut vs) = vsigma { vs[i] = 0.0; }
+                    if let Some(ref mut vl) = vlapl { vl[i] = 0.0; }
+                    if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
+                    continue;
+                }
+                let l = lapl.map_or(0.0, |a| a[i]);
+                let res = f_unpol(
+                    DualVec::var(r, 0),
+                    DualVec::var(sigma[i].max(0.0), 1),
+                    DualVec::var(l, 2),
+                );
+                if let Some(ref mut z) = zk { z[i] = res.val / r; }
+                if let Some(ref mut vr) = vrho { vr[i] = res.der[0]; }
+                if let Some(ref mut vs) = vsigma { vs[i] = res.der[1]; }
+                if let Some(ref mut vl) = vlapl { vl[i] = res.der[2]; }
+                if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
+            }
+        }
+        Spin::Polarized => {
+            for i in 0..np {
+                let ra = rho[2 * i];
+                let rb = rho[2 * i + 1];
+                let rtot = ra + rb;
+                if rtot <= MIN_DENSITY {
+                    if let Some(ref mut z) = zk { z[i] = 0.0; }
+                    if let Some(ref mut vr) = vrho { vr[2 * i] = 0.0; vr[2 * i + 1] = 0.0; }
+                    if let Some(ref mut vs) = vsigma {
+                        vs[3 * i] = 0.0;
+                        vs[3 * i + 1] = 0.0;
+                        vs[3 * i + 2] = 0.0;
+                    }
+                    if let Some(ref mut vl) = vlapl { vl[2 * i] = 0.0; vl[2 * i + 1] = 0.0; }
+                    if let Some(ref mut vt) = vtau { vt[2 * i] = 0.0; vt[2 * i + 1] = 0.0; }
+                    continue;
+                }
+                let saa = sigma[3 * i].max(0.0);
+                let sbb = sigma[3 * i + 2].max(0.0);
+                let s_ave = 0.5 * (saa + sbb);
+                let sab = sigma[3 * i + 1].clamp(-s_ave, s_ave);
+                let la = lapl.map_or(0.0, |a| a[2 * i]);
+                let lb = lapl.map_or(0.0, |a| a[2 * i + 1]);
+                let res = f_pol(
+                    DualVec::var(ra, 0),
+                    DualVec::var(rb, 1),
+                    DualVec::var(saa, 2),
+                    DualVec::var(sab, 3),
+                    DualVec::var(sbb, 4),
+                    DualVec::var(la, 5),
+                    DualVec::var(lb, 6),
+                );
+                if let Some(ref mut z) = zk { z[i] = res.val / rtot; }
+                if let Some(ref mut vr) = vrho {
+                    vr[2 * i] = res.der[0];
+                    vr[2 * i + 1] = res.der[1];
+                }
+                if let Some(ref mut vs) = vsigma {
+                    vs[3 * i] = res.der[2];
+                    vs[3 * i + 1] = res.der[3];
+                    vs[3 * i + 2] = res.der[4];
+                }
+                if let Some(ref mut vl) = vlapl {
+                    vl[2 * i] = res.der[5];
+                    vl[2 * i + 1] = res.der[6];
+                }
+                if let Some(ref mut vt) = vtau {
+                    vt[2 * i] = 0.0;
+                    vt[2 * i + 1] = 0.0;
                 }
             }
         }
