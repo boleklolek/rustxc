@@ -543,6 +543,20 @@ impl<const N: usize> DualVec<N> {
     }
 
     #[inline(always)]
+    pub fn atan2(self, x: Self) -> Self {
+        let denom = x.val * x.val + self.val * self.val;
+        let inv = 1.0 / denom;
+        let mut der = [0.0; N];
+        for i in 0..N {
+            der[i] = (x.val * self.der[i] - self.val * x.der[i]) * inv;
+        }
+        Self {
+            val: self.val.atan2(x.val),
+            der,
+        }
+    }
+
+    #[inline(always)]
     pub fn atanh(self) -> Self {
         Self::chain(
             self.val.atanh(),

@@ -22,6 +22,8 @@ pub mod scan_family;
 pub mod scanl;
 pub mod tpss;
 pub mod tpss_c;
+pub mod tpss_tm_c;
+pub mod tpss_tm_x;
 pub mod vcml;
 
 pub use bc95::Bc95Correlation;
@@ -45,6 +47,8 @@ pub use scan_family::{ScanFamilyCorrelation, ScanFamilyExchange};
 pub use scanl::ScanlCorrelation;
 pub use tpss::{TpssExchange, TpssVariant};
 pub use tpss_c::{TpssCorrelation, TpssCorrelationVariant};
+pub use tpss_tm_c::{TpssTmCorrelation, TpssTmCorrelationVariant};
+pub use tpss_tm_x::{TpssTmExchange, TpssTmExchangeVariant};
 pub use vcml::{VcmlExchange, VcmlVariant};
 
 

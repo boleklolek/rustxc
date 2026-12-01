@@ -504,6 +504,81 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_MGGA_X_MSB86BL
         | ids::XC_MGGA_X_RMSB86BL => crate::mgga::MsFamilyExchange::from_id(id, spin)
             .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_PKZB => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::Pkzb),
+        ))),
+        ids::XC_MGGA_X_BLOC => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::Bloc),
+        ))),
+        ids::XC_MGGA_X_RTPSS => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::Rtpss),
+        ))),
+        ids::XC_MGGA_X_SA_TPSS => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::SaTpss),
+        ))),
+        ids::XC_MGGA_X_REGTPSS => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::RegTpss),
+        ))),
+        ids::XC_MGGA_X_TM => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::Tm),
+        ))),
+        ids::XC_MGGA_X_REGTM => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::RegTm),
+        ))),
+        ids::XC_MGGA_X_REVTM => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::RevTm),
+        ))),
+        ids::XC_MGGA_X_SREGTM_V1 => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::SregTmV1),
+        ))),
+        ids::XC_MGGA_X_SREGTM_V2 => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::SregTmV2),
+        ))),
+        ids::XC_MGGA_X_SREGTM_V3 => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::SregTmV3),
+        ))),
+        ids::XC_MGGA_X_TASK => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::Task),
+        ))),
+        ids::XC_MGGA_X_MTASK => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::MTask),
+        ))),
+        ids::XC_MGGA_X_LAK => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::Lak),
+        ))),
+        ids::XC_MGGA_X_VT84 => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmExchange::new(spin, crate::mgga::TpssTmExchangeVariant::Vt84),
+        ))),
+        ids::XC_MGGA_C_PKZB => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmCorrelation::new(spin, crate::mgga::TpssTmCorrelationVariant::Pkzb),
+        ))),
+        ids::XC_MGGA_C_TPSSLOC => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmCorrelation::new(
+                spin,
+                crate::mgga::TpssTmCorrelationVariant::TpssLoc,
+            ),
+        ))),
+        ids::XC_MGGA_C_TM => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmCorrelation::new(spin, crate::mgga::TpssTmCorrelationVariant::Tm),
+        ))),
+        ids::XC_MGGA_C_TPSS_GAUSSIAN => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmCorrelation::new(
+                spin,
+                crate::mgga::TpssTmCorrelationVariant::TpssGaussian,
+            ),
+        ))),
+        ids::XC_MGGA_C_LAK => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmCorrelation::new(spin, crate::mgga::TpssTmCorrelationVariant::Lak),
+        ))),
+        ids::XC_MGGA_C_RREGTM => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmCorrelation::new(
+                spin,
+                crate::mgga::TpssTmCorrelationVariant::RregTm,
+            ),
+        ))),
+        ids::XC_MGGA_C_REVTM => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::TpssTmCorrelation::new(spin, crate::mgga::TpssTmCorrelationVariant::RevTm),
+        ))),
         _ => {
             let recipe = crate::mixed_generated::lookup_mixed_recipe(id)?;
             let info = get_info(id).cloned().expect("FunctionalInfo exists in catalog");
