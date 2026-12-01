@@ -22,6 +22,9 @@ const OP_B2: f64 = 0.3183;
 pub enum OpVariant {
     OpPbe,
     OpB88,
+    OpXAlpha,
+    OpG96,
+    OpPw91,
 }
 
 #[derive(Debug, Clone)]
@@ -39,11 +42,26 @@ impl OpCorrelation {
         Self { spin, variant: OpVariant::OpB88 }
     }
 
+    pub fn new_op_xalpha(spin: Spin) -> Self {
+        Self { spin, variant: OpVariant::OpXAlpha }
+    }
+
+    pub fn new_op_g96(spin: Spin) -> Self {
+        Self { spin, variant: OpVariant::OpG96 }
+    }
+
+    pub fn new_op_pw91(spin: Spin) -> Self {
+        Self { spin, variant: OpVariant::OpPw91 }
+    }
+
     #[inline(always)]
     fn qab(&self) -> f64 {
         match self.variant {
             OpVariant::OpPbe => 2.3789,
             OpVariant::OpB88 => 2.3670,
+            OpVariant::OpXAlpha => 2.5654,
+            OpVariant::OpG96 => 2.3638,
+            OpVariant::OpPw91 => 2.3706,
         }
     }
 
@@ -52,6 +70,22 @@ impl OpCorrelation {
     fn enhancement_dual(&self, xs: Dual) -> Dual {
         let x_factor_c = CX_SLATER * 2.0_f64.powf(ONE_THIRD);
         match self.variant {
+            OpVariant::OpXAlpha => Dual::constant(1.0),
+            OpVariant::OpG96 => {
+                let x32 = if xs.val > 0.0 { xs.powf(1.5) } else { Dual::constant(0.0) };
+                Dual::constant(1.0) + x32 / (137.0 * x_factor_c)
+            }
+            OpVariant::OpPw91 => {
+                let x2s = 1.0 / (2.0 * (6.0 * PI * PI).powf(ONE_THIRD));
+                let s = xs * x2s;
+                let s2 = s * s;
+                let xas = s * (s * 7.7956).asinh();
+                let num = Dual::constant(1.0)
+                    + xas * 0.19645
+                    + (Dual::constant(0.2743) + (-s2 * 100.0).exp() * (-0.1508)) * s2;
+                let den = Dual::constant(1.0) + xas * 0.19645 + s2 * s2 * 0.004;
+                num / den
+            }
             OpVariant::OpB88 => {
                 // B88: 1 + (beta / X_FACTOR_C) * x^2 / (1 + 6 * beta * x * asinh(x))
                 let beta = 0.0042;
@@ -108,6 +142,9 @@ impl Functional for OpCorrelation {
         let id = match self.variant {
             OpVariant::OpPbe => ids::XC_GGA_C_OP_PBE,
             OpVariant::OpB88 => ids::XC_GGA_C_OP_B88,
+            OpVariant::OpXAlpha => ids::XC_GGA_C_OP_XALPHA,
+            OpVariant::OpG96 => ids::XC_GGA_C_OP_G96,
+            OpVariant::OpPw91 => ids::XC_GGA_C_OP_PW91,
         };
         lookup_info_by_id(id).expect("OP correlation info exists")
     }

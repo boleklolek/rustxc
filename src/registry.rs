@@ -331,6 +331,28 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_GGA_C_P86VWN_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_vwn_ft(spin)))),
         ids::XC_GGA_C_PW91 => Some(FunctionalInstance::Gga(Box::new(Pw91Correlation::new(spin)))),
         ids::XC_GGA_C_LYP => Some(FunctionalInstance::Gga(Box::new(LypCorrelation::new(spin)))),
+        ids::XC_GGA_C_TM_LYP => Some(FunctionalInstance::Gga(Box::new(LypCorrelation::new_tm_lyp(spin)))),
+        ids::XC_GGA_C_OP_XALPHA => Some(FunctionalInstance::Gga(Box::new(crate::gga::OpCorrelation::new_op_xalpha(spin)))),
+        ids::XC_GGA_C_OP_G96 => Some(FunctionalInstance::Gga(Box::new(crate::gga::OpCorrelation::new_op_g96(spin)))),
+        ids::XC_GGA_C_OP_PW91 => Some(FunctionalInstance::Gga(Box::new(crate::gga::OpCorrelation::new_op_pw91(spin)))),
+        ids::XC_GGA_C_ZPBEINT
+        | ids::XC_GGA_C_ZPBESOL
+        | ids::XC_GGA_C_ZVPBEINT
+        | ids::XC_GGA_C_ZVPBESOL
+        | ids::XC_GGA_C_PBE_VWN
+        | ids::XC_GGA_C_Q2D
+        | ids::XC_GGA_C_SG4
+        | ids::XC_GGA_C_SCAN_E0
+        | ids::XC_GGA_C_GAPC
+        | ids::XC_GGA_C_GAPLOC
+        | ids::XC_GGA_C_ACGGA
+        | ids::XC_GGA_C_ACGGAP
+        | ids::XC_GGA_C_SOGGA11
+        | ids::XC_GGA_C_SOGGA11_X
+        | ids::XC_GGA_C_OPTC
+        | ids::XC_GGA_C_AM05 => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::PbeFamilyCorrelation::from_id(id, spin).unwrap(),
+        ))),
         ids::XC_GGA_C_PBE_SOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbesol(spin)))),
         ids::XC_GGA_C_PBEINT => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbeint(spin)))),
         ids::XC_GGA_C_PBE_MOL => Some(FunctionalInstance::Gga(Box::new(PbeCorrelation::new_pbe_mol(spin)))),

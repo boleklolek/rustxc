@@ -33,34 +33,39 @@ impl Functional for LdaC2dAmgb {
     fn info(&self) -> &FunctionalInfo { lookup_info_by_id(ids::XC_LDA_C_2D_AMGB).unwrap() }
     fn spin(&self) -> Spin { self.spin }
 }
+/// Evaluates 2D AMGB correlation energy per particle as a `Dual` function of `(rs_2d, zeta)`.
+#[inline(always)]
+pub(crate) fn amgb_2d_dual(rs: Dual, zeta: Dual) -> Dual {
+    const AA: [f64; 3] = [-0.1925, 0.117331, 0.0234188];
+    const BB: [f64; 3] = [0.0863136, -3.394e-2, -0.037093];
+    const CC: [f64; 3] = [0.0572384, -7.66765e-3, 0.0163618];
+    const EE: [f64; 3] = [1.0022, 0.4133, 1.424301];
+    const FF: [f64; 3] = [-0.02069, 0.0, 0.0];
+    const GG: [f64; 3] = [0.33997, 6.68467e-2, 0.0];
+    const HH: [f64; 3] = [1.747e-2, 7.799e-4, 1.163099];
+    const BETA: f64 = 1.3386;
+
+    let rs2 = rs * rs;
+    let rs3 = rs2 * rs;
+    let rs32 = rs * rs.sqrt();
+    let alpha = |i: usize| -> Dual {
+        let dd = -AA[i] * HH[i];
+        let den = rs * EE[i] + rs32 * FF[i] + rs2 * GG[i] + rs3 * HH[i];
+        Dual::constant(AA[i]) + (rs * BB[i] + rs2 * CC[i] + rs3 * dd) * (Dual::constant(1.0) / den).ln_1p()
+    };
+    let z2 = zeta * zeta;
+    let z4 = z2 * z2;
+    let fz_2d_m1 = (opz_pow_dual(zeta, 1.5) + opz_pow_dual(-zeta, 1.5)) * 0.5 - 1.0;
+    let res = fz_2d_m1 - z2 * (3.0 / 8.0) - z4 * (3.0 / 128.0);
+    let ex6 = res * (-4.0 * 2.0_f64.sqrt() / (3.0 * PI)) / rs;
+    alpha(0) + alpha(1) * z2 + alpha(2) * z4 + (-rs * BETA).expm1() * ex6
+}
+
 impl LdaFunctional for LdaC2dAmgb {
     fn eval_exc(&self, np: usize, rho: &[f64], zk: &mut [f64]) { self.eval_exc_vxc(np, rho, Some(zk), None); }
     fn eval_exc_vxc(&self, np: usize, rho: &[f64], zk: Option<&mut [f64]>, vrho: Option<&mut [f64]>) {
-        const AA: [f64; 3] = [-0.1925, 0.117331, 0.0234188];
-        const BB: [f64; 3] = [0.0863136, -3.394e-2, -0.037093];
-        const CC: [f64; 3] = [0.0572384, -7.66765e-3, 0.0163618];
-        const EE: [f64; 3] = [1.0022, 0.4133, 1.424301];
-        const FF: [f64; 3] = [-0.02069, 0.0, 0.0];
-        const GG: [f64; 3] = [0.33997, 6.68467e-2, 0.0];
-        const HH: [f64; 3] = [1.747e-2, 7.799e-4, 1.163099];
-        const BETA: f64 = 1.3386;
-
         eval_lda_from_rho_zeta(self.spin, np, rho, zk, vrho, |rtot, zeta| {
-            let rs = rs_2d_dual(rtot);
-            let rs2 = rs * rs;
-            let rs3 = rs2 * rs;
-            let rs32 = rs * rs.sqrt();
-            let alpha = |i: usize| -> Dual {
-                let dd = -AA[i] * HH[i];
-                let den = rs * EE[i] + rs32 * FF[i] + rs2 * GG[i] + rs3 * HH[i];
-                Dual::constant(AA[i]) + (rs * BB[i] + rs2 * CC[i] + rs3 * dd) * (Dual::constant(1.0) / den).ln_1p()
-            };
-            let z2 = zeta * zeta;
-            let z4 = z2 * z2;
-            let fz_2d_m1 = (opz_pow_dual(zeta, 1.5) + opz_pow_dual(-zeta, 1.5)) * 0.5 - 1.0;
-            let res = fz_2d_m1 - z2 * (3.0 / 8.0) - z4 * (3.0 / 128.0);
-            let ex6 = res * (-4.0 * 2.0_f64.sqrt() / (3.0 * PI)) / rs;
-            alpha(0) + alpha(1) * z2 + alpha(2) * z4 + (-rs * BETA).expm1() * ex6
+            amgb_2d_dual(rs_2d_dual(rtot), zeta)
         });
     }
     fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
