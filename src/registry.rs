@@ -186,6 +186,46 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_GGA_K_GR => Some(FunctionalInstance::Gga(Box::new(crate::gga::TflwKinetic::from_n(ids::XC_GGA_K_GR, spin, 1.0)))),
         ids::XC_GGA_K_LUDENA => Some(FunctionalInstance::Gga(Box::new(crate::gga::TflwKinetic::from_n(ids::XC_GGA_K_LUDENA, spin, 1.0)))),
         ids::XC_GGA_K_GP85 => Some(FunctionalInstance::Gga(Box::new(crate::gga::TflwKinetic::from_n(ids::XC_GGA_K_GP85, spin, 1.0)))),
+        ids::XC_GGA_K_GDS08
+        | ids::XC_GGA_K_GHDS10
+        | ids::XC_GGA_K_GHDS10R
+        | ids::XC_GGA_K_TKVLN => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::Gds08Kinetic::from_id(id, spin).unwrap(),
+        ))),
+        ids::XC_GGA_K_APBE
+        | ids::XC_GGA_K_REVAPBE
+        | ids::XC_GGA_K_TW1
+        | ids::XC_GGA_K_TW2
+        | ids::XC_GGA_K_TW3
+        | ids::XC_GGA_K_TW4
+        | ids::XC_GGA_K_APBEINT
+        | ids::XC_GGA_K_REVAPBEINT
+        | ids::XC_GGA_K_DK
+        | ids::XC_GGA_K_PERDEW
+        | ids::XC_GGA_K_VSK
+        | ids::XC_GGA_K_VJKS
+        | ids::XC_GGA_K_ERNZERHOF
+        | ids::XC_GGA_K_PBE2
+        | ids::XC_GGA_K_PBE3
+        | ids::XC_GGA_K_PBE4
+        | ids::XC_GGA_K_LLP
+        | ids::XC_GGA_K_FR_B88
+        | ids::XC_GGA_K_FR_PW86
+        | ids::XC_GGA_K_LC94
+        | ids::XC_GGA_K_PEARSON
+        | ids::XC_GGA_K_OL1
+        | ids::XC_GGA_K_OL2
+        | ids::XC_GGA_K_THAKKAR
+        | ids::XC_GGA_K_MEYER
+        | ids::XC_GGA_K_RATIONAL_P
+        | ids::XC_GGA_K_PG1
+        | ids::XC_GGA_K_EXP4
+        | ids::XC_GGA_K_LKT
+        | ids::XC_GGA_K_VT84F
+        | ids::XC_GGA_K_LGAP
+        | ids::XC_GGA_K_LGAP_GE => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::GgaKinetic::from_id(id, spin).unwrap(),
+        ))),
         ids::XC_GGA_C_P86 => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new(spin)))),
         ids::XC_GGA_C_P86_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_ft(spin)))),
         ids::XC_GGA_C_P86VWN => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_vwn(spin)))),
