@@ -6,6 +6,7 @@ pub mod b97;
 pub mod beefvdw;
 pub mod cap;
 pub mod exchange_extra;
+pub mod exchange_special;
 pub mod gg99;
 pub mod hjs;
 pub mod ityh;
@@ -37,6 +38,10 @@ pub use b97::B97Functional;
 pub use beefvdw::BeefvdwExchange;
 pub use cap::{CapExchange, NcapExchange};
 pub use exchange_extra::ExtraGgaExchange;
+pub use exchange_special::{
+    Am05Exchange, CamS12Exchange, FdLb94Exchange, Ft97Exchange, Gga2dExchange, LbExchange,
+    N12Exchange, PbeErfGwsExchange,
+};
 pub use gg99::Gg99Exchange;
 pub use hjs::HjsExchange;
 pub use ityh::ItyhExchange;

@@ -40,7 +40,7 @@ impl ErfLdaExchange {
     }
 
     #[inline(always)]
-    fn attenuation_erf_dual(a: Dual) -> Dual {
+    pub(crate) fn attenuation_erf_dual(a: Dual) -> Dual {
         if a.val < 1.35 {
             let pi = std::f64::consts::PI;
             let aux1 = (Dual::constant(0.5) / a).erf() * pi.sqrt();

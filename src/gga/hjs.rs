@@ -86,6 +86,15 @@ pub const PARAMS_HJS_B97X: HjsParams = HjsParams {
     omega: 0.11,
 };
 
+pub const PARAMS_HJS_B88_V2: HjsParams = HjsParams {
+    a: [0.0253933, -0.0673075, 0.0891476, -0.0454168, -0.00765813, 0.0142506],
+    b: [
+        -2.6506, 3.91108, -3.31509, 1.54485, -0.198386, -0.136112, 0.0647862, 0.0159586,
+        -0.000245066,
+    ],
+    omega: 0.11,
+};
+
 const HJS_AA: f64 = 0.757211;
 const HJS_BB: f64 = -0.106364;
 const HJS_CC: f64 = -0.118649;
@@ -131,6 +140,14 @@ impl HjsExchange {
         }
     }
 
+    pub fn new_b88_v2(spin: Spin) -> Self {
+        Self {
+            spin,
+            id: 46,
+            params: PARAMS_HJS_B88_V2,
+        }
+    }
+
     pub fn with_omega(mut self, omega: f64) -> Self {
         self.params.omega = omega;
         self
@@ -145,7 +162,13 @@ impl HjsExchange {
         let six_pi2 = 6.0 * std::f64::consts::PI.powi(2);
         let kf = (n * six_pi2).cbrt();
         let nu = Dual::constant(self.params.omega) / kf;
-        let s = sigma.sqrt() / (kf * n * 2.0);
+        let s_raw = sigma.sqrt() / (kf * n * 2.0);
+        let s = if self.id == 46 {
+            let d = (-20.0_f64).exp();
+            s_raw - (s_raw.expm1() * d).ln_1p()
+        } else {
+            s_raw
+        };
 
         // hjs_fH(s)
         let s2 = s * s;

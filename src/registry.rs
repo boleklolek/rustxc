@@ -304,6 +304,27 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_GGA_X_Q1D => Some(FunctionalInstance::Gga(Box::new(
             crate::gga::ExtraGgaExchange::from_id(id, spin).unwrap(),
         ))),
+        ids::XC_GGA_X_HJS_B88_V2 => Some(FunctionalInstance::Gga(Box::new(crate::gga::HjsExchange::new_b88_v2(spin)))),
+        ids::XC_GGA_X_N12 | ids::XC_HYB_GGA_X_N12_SX | ids::XC_GGA_X_GAM => Some(
+            FunctionalInstance::Gga(Box::new(crate::gga::N12Exchange::from_id(id, spin).unwrap())),
+        ),
+        ids::XC_GGA_X_FT97_A => Some(FunctionalInstance::Gga(Box::new(crate::gga::Ft97Exchange::new_a(spin)))),
+        ids::XC_GGA_X_FT97_B => Some(FunctionalInstance::Gga(Box::new(crate::gga::Ft97Exchange::new_b(spin)))),
+        ids::XC_GGA_X_AM05 => Some(FunctionalInstance::Gga(Box::new(crate::gga::Am05Exchange::new(spin)))),
+        ids::XC_HYB_GGA_X_CAM_S12G => Some(FunctionalInstance::Gga(Box::new(crate::gga::CamS12Exchange::new_g(spin)))),
+        ids::XC_HYB_GGA_X_CAM_S12H => Some(FunctionalInstance::Gga(Box::new(crate::gga::CamS12Exchange::new_h(spin)))),
+        ids::XC_GGA_X_PBE_ERF_GWS => Some(FunctionalInstance::Gga(Box::new(crate::gga::PbeErfGwsExchange::new(spin)))),
+        ids::XC_HYB_GGA_X_PBE_ERF_GWS => Some(FunctionalInstance::Gga(Box::new(crate::gga::PbeErfGwsExchange::new_hyb(spin)))),
+        ids::XC_GGA_X_FD_LB94 => Some(FunctionalInstance::Gga(Box::new(crate::gga::FdLb94Exchange::new_lb94(spin)))),
+        ids::XC_GGA_X_FD_REVLB94 => Some(FunctionalInstance::Gga(Box::new(crate::gga::FdLb94Exchange::new_revlb94(spin)))),
+        ids::XC_GGA_X_LB => Some(FunctionalInstance::Gga(Box::new(crate::gga::LbExchange::new_lb(spin)))),
+        ids::XC_GGA_X_LBM => Some(FunctionalInstance::Gga(Box::new(crate::gga::LbExchange::new_lbm(spin)))),
+        ids::XC_GGA_X_2D_B86_MGC
+        | ids::XC_GGA_X_2D_B88
+        | ids::XC_GGA_X_2D_B86
+        | ids::XC_GGA_X_2D_PBE => Some(FunctionalInstance::Gga(Box::new(
+            crate::gga::Gga2dExchange::from_id(id, spin).unwrap(),
+        ))),
         ids::XC_GGA_C_P86 => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new(spin)))),
         ids::XC_GGA_C_P86_FT => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_ft(spin)))),
         ids::XC_GGA_C_P86VWN => Some(FunctionalInstance::Gga(Box::new(P86Correlation::new_vwn(spin)))),
