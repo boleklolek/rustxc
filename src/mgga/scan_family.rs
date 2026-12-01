@@ -14,36 +14,16 @@ use std::f64::consts::PI;
 use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{BETA_PBE, GAMMA_PBE, K_FACTOR_C, MIN_DENSITY, MU_GE, X2S_SPIN_SQ, X_FACTOR_C};
-use crate::lda::pw92::{Pw92ComponentParams, PARAMS_PW_MOD};
 use crate::mgga::mgga_k::pc07_alpha_dv;
+use crate::mgga::r2scan::RSCAN_FX;
+use crate::mgga::r2scan_c::RSCAN_FC;
 use crate::mgga::{
-    attenuation_erf_dv, eval_mgga_c_dualvec, eval_mgga_lapl_no_fhc_dualvec,
-    eval_mgga_x_from_fx_rho_xs2_ts, f_zeta_dv, f_zeta_k_dv, mphi_dv, pw92_mod_dv, rs_3d_dv,
+    attenuation_erf_dv, dpw92_drs_dv, eval_mgga_c_dualvec, eval_mgga_lapl_no_fhc_dualvec,
+    eval_mgga_x_from_fx_rho_xs2_ts, eval_mgga_x_lapl, f_zeta_dv, f_zeta_k_dv, mphi_dv,
+    pw92_mod_dv, rs_3d_dv,
 };
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
-
-const RSCAN_FX: [f64; 8] = [
-    -0.023185843322,
-    0.234528941479,
-    -0.887998041597,
-    1.451297044490,
-    -0.663086601049,
-    -0.4445555,
-    -0.667,
-    1.0,
-];
-
-const RSCAN_FC: [f64; 8] = [
-    -0.051848879792,
-    0.516884468372,
-    -1.915710236206,
-    3.061560252175,
-    -1.535685604549,
-    -0.4352,
-    -0.64,
-    1.0,
-];
 
 const SCAN_H0X: f64 = 1.174;
 const SCAN_A1: f64 = 4.9479;
@@ -175,103 +155,6 @@ fn r2scan_fx_from_p_alpha<const N: usize>(
     let h1x = scan_h1x_dv(x, k1);
     let fa = r2scan_f_alpha_dv(alpha, &RSCAN_FX, c1, c2, d);
     (h1x + fa * (SCAN_H0X - h1x)) * scan_gx_dv(p)
-}
-
-/// Evaluates spin-separable Laplacian-dependent MGGA exchange functional `F_x(p, q)` (no `tau`).
-#[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn eval_mgga_x_lapl<F>(
-    spin: Spin,
-    np: usize,
-    rho: &[f64],
-    sigma: &[f64],
-    lapl: Option<&[f64]>,
-    mut zk: Option<&mut [f64]>,
-    mut vrho: Option<&mut [f64]>,
-    mut vsigma: Option<&mut [f64]>,
-    mut vlapl: Option<&mut [f64]>,
-    mut vtau: Option<&mut [f64]>,
-    fx_fn: F,
-) where
-    F: Fn(DualVec<3>, DualVec<3>) -> DualVec<3>,
-{
-    let eval_chan = |r_s: f64, s_s: f64, l_s: f64| -> DualVec<3> {
-        if r_s <= MIN_DENSITY {
-            return DualVec::constant(0.0);
-        }
-        let r = DualVec::<3>::var(r_s, 0);
-        let s = DualVec::<3>::var(s_s.max(0.0), 1);
-        let l = DualVec::<3>::var(l_s, 2);
-        let r43 = r.powf(4.0 / 3.0);
-        let r53 = r * r.powf(2.0 / 3.0);
-        let p = (s / (r43 * r43)) * X2S_SPIN_SQ;
-        let q = (l / r53) * X2S_SPIN_SQ;
-        -X_FACTOR_C * r43 * fx_fn(p, q)
-    };
-
-    match spin {
-        Spin::Unpolarized => {
-            for i in 0..np {
-                let r = rho[i];
-                if r <= MIN_DENSITY {
-                    if let Some(ref mut z) = zk { z[i] = 0.0; }
-                    if let Some(ref mut vr) = vrho { vr[i] = 0.0; }
-                    if let Some(ref mut vs) = vsigma { vs[i] = 0.0; }
-                    if let Some(ref mut vl) = vlapl { vl[i] = 0.0; }
-                    if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
-                    continue;
-                }
-                let l = lapl.map_or(0.0, |a| a[i]);
-                let e_s = eval_chan(0.5 * r, 0.25 * sigma[i], 0.5 * l);
-                if let Some(ref mut z) = zk { z[i] = 2.0 * e_s.val / r; }
-                if let Some(ref mut vr) = vrho { vr[i] = e_s.der[0]; }
-                if let Some(ref mut vs) = vsigma { vs[i] = 0.5 * e_s.der[1]; }
-                if let Some(ref mut vl) = vlapl { vl[i] = e_s.der[2]; }
-                if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
-            }
-        }
-        Spin::Polarized => {
-            for i in 0..np {
-                let ra = rho[2 * i];
-                let rb = rho[2 * i + 1];
-                let rtot = ra + rb;
-                if rtot <= MIN_DENSITY {
-                    if let Some(ref mut z) = zk { z[i] = 0.0; }
-                    if let Some(ref mut vr) = vrho { vr[2 * i] = 0.0; vr[2 * i + 1] = 0.0; }
-                    if let Some(ref mut vs) = vsigma {
-                        vs[3 * i] = 0.0;
-                        vs[3 * i + 1] = 0.0;
-                        vs[3 * i + 2] = 0.0;
-                    }
-                    if let Some(ref mut vl) = vlapl { vl[2 * i] = 0.0; vl[2 * i + 1] = 0.0; }
-                    if let Some(ref mut vt) = vtau { vt[2 * i] = 0.0; vt[2 * i + 1] = 0.0; }
-                    continue;
-                }
-                let la = lapl.map_or(0.0, |a| a[2 * i]);
-                let lb = lapl.map_or(0.0, |a| a[2 * i + 1]);
-                let ea = eval_chan(ra, sigma[3 * i], la);
-                let eb = eval_chan(rb, sigma[3 * i + 2], lb);
-                if let Some(ref mut z) = zk { z[i] = (ea.val + eb.val) / rtot; }
-                if let Some(ref mut vr) = vrho {
-                    vr[2 * i] = ea.der[0];
-                    vr[2 * i + 1] = eb.der[0];
-                }
-                if let Some(ref mut vs) = vsigma {
-                    vs[3 * i] = ea.der[1];
-                    vs[3 * i + 1] = 0.0;
-                    vs[3 * i + 2] = eb.der[1];
-                }
-                if let Some(ref mut vl) = vlapl {
-                    vl[2 * i] = ea.der[2];
-                    vl[2 * i + 1] = eb.der[2];
-                }
-                if let Some(ref mut vt) = vtau {
-                    vt[2 * i] = 0.0;
-                    vt[2 * i + 1] = 0.0;
-                }
-            }
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -538,27 +421,6 @@ impl MggaFunctional for ScanFamilyExchange {
 // SCAN-family Correlation (R2SCAN01, RSCAN, RPPSCAN, R2SCANL, MSCAN)
 // ============================================================================
 
-#[inline(always)]
-fn dg_pw92_drs<const N: usize>(rs: DualVec<N>, p: &Pw92ComponentParams) -> DualVec<N> {
-    let rsh = rs.sqrt();
-    let q0 = -2.0 * p.a * (1.0 + p.alpha1 * rs);
-    let dq0 = -2.0 * p.a * p.alpha1;
-    let q1 = 2.0 * p.a * rsh * (p.beta1 + rsh * (p.beta2 + rsh * (p.beta3 + p.beta4 * rsh)));
-    let dq1 = p.a * (p.beta1 / rsh + 2.0 * p.beta2 + 3.0 * p.beta3 * rsh + 4.0 * p.beta4 * rs);
-    dq0 * (1.0 / q1).ln_1p() - q0 * dq1 / (q1 * (q1 + 1.0))
-}
-
-#[inline(always)]
-fn dpw92_drs<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> DualVec<N> {
-    let de0 = dg_pw92_drs(rs, &PARAMS_PW_MOD.para);
-    let de1 = dg_pw92_drs(rs, &PARAMS_PW_MOD.ferro);
-    let dac = -dg_pw92_drs(rs, &PARAMS_PW_MOD.alpha);
-    let fz = f_zeta_dv(z);
-    let fpp0 = 4.0 / (9.0 * (2.0_f64.cbrt() - 1.0));
-    let z4 = z.powi(4);
-    de0 + dac * (fz / fpp0) * (1.0 - z4) + (de1 - de0) * fz * z4
-}
-
 /// Evaluates SCAN / r2SCAN `ec0` and `ec1` (with `with_r2scan_dy` selecting `dy` term).
 #[inline(always)]
 fn scan_ec0_ec1<const N: usize>(
@@ -599,7 +461,7 @@ fn scan_ec0_ec1<const N: usize>(
         let declda0_drs = SCAN_B1C * (0.5 * SCAN_B2C / rsh + SCAN_B3C) / (denom0 * denom0);
         let elsda0 = eclda0 * gc;
         let delsda0 = declda0_drs * gc;
-        let delsda1 = dpw92_drs(rs, z);
+        let delsda1 = dpw92_drs_dv(rs, z);
         let mut dfc2 = 0.0;
         for i in 1..=7 {
             dfc2 += (i as f64) * RSCAN_FC[7 - i];

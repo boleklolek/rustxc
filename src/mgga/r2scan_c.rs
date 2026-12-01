@@ -7,9 +7,9 @@ use std::f64::consts::PI;
 
 use crate::autodiff::DualVec;
 use crate::constants::{BETA_PBE, GAMMA_PBE, K_FACTOR_C, MIN_DENSITY};
-use crate::lda::pw92::{Pw92ComponentParams, PARAMS_PW_MOD};
 use crate::mgga::{
-    eval_mgga_c_dualvec, f_zeta_dv, f_zeta_k_dv, mphi_dv, opz_pow_dv, pw92_mod_dv, rs_3d_dv,
+    dpw92_drs_dv, eval_mgga_c_dualvec, f_zeta_dv, f_zeta_k_dv, mphi_dv, opz_pow_dv, pw92_mod_dv,
+    rs_3d_dv,
 };
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
@@ -35,7 +35,7 @@ pub static R2SCAN_C_INFO: FunctionalInfo = FunctionalInfo {
 
 /// Polynomial coefficients for rSCAN/r2SCAN correlation switching function $f_c(\alpha)$ on $[0, 2.5]$,
 /// ordered from $\alpha^7$ down to $\alpha^0$ (matching LibXC `rscan_fc`).
-const RSCAN_FC: [f64; 8] = [
+pub(crate) const RSCAN_FC: [f64; 8] = [
     -0.051848879792,
     0.516884468372,
     -1.915710236206,
@@ -86,30 +86,6 @@ impl R2scanCorrelation {
         }
     }
 
-    /// Analytical derivative $\partial G(r_s; p) / \partial r_s$ as `DualVec<N>`.
-    #[inline(always)]
-    fn dg_pw92_drs<const N: usize>(rs: DualVec<N>, p: &Pw92ComponentParams) -> DualVec<N> {
-        let rsh = rs.sqrt();
-        let q0 = -2.0 * p.a * (1.0 + p.alpha1 * rs);
-        let dq0 = -2.0 * p.a * p.alpha1;
-        let q1 = 2.0 * p.a * rsh * (p.beta1 + rsh * (p.beta2 + rsh * (p.beta3 + p.beta4 * rsh)));
-        let dq1 = p.a
-            * (p.beta1 / rsh + 2.0 * p.beta2 + 3.0 * p.beta3 * rsh + 4.0 * p.beta4 * rs);
-        dq0 * (1.0 / q1).ln_1p() - q0 * dq1 / (q1 * (q1 + 1.0))
-    }
-
-    /// Analytical derivative $\partial \varepsilon_c^{\text{PW92-mod}}(r_s, \zeta) / \partial r_s$.
-    #[inline(always)]
-    fn dpw92_drs<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> DualVec<N> {
-        let de0 = Self::dg_pw92_drs(rs, &PARAMS_PW_MOD.para);
-        let de1 = Self::dg_pw92_drs(rs, &PARAMS_PW_MOD.ferro);
-        let dac = -Self::dg_pw92_drs(rs, &PARAMS_PW_MOD.alpha);
-        let fz = f_zeta_dv(z);
-        let fpp0 = 4.0 / (9.0 * (2.0_f64.cbrt() - 1.0));
-        let z4 = z.powi(4);
-        de0 + dac * (fz / fpp0) * (1.0 - z4) + (de1 - de0) * fz * z4
-    }
-
     #[inline(always)]
     fn eval_eps<const N: usize>(
         &self,
@@ -156,7 +132,7 @@ impl R2scanCorrelation {
 
         // LSDA1 (PW92-mod) and its rs derivative
         let elsda1 = pw92_mod_dv(rs, z);
-        let delsda1 = Self::dpw92_drs(rs, z);
+        let delsda1 = dpw92_drs_dv(rs, z);
 
         // ec0 (same as SCAN)
         let one_minus_g_inf = -(-0.25 * (4.0 * SCAN_CHI_INF * s2).ln_1p()).expm1();

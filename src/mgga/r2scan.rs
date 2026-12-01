@@ -30,7 +30,7 @@ pub static R2SCAN_X_INFO: FunctionalInfo = FunctionalInfo {
 
 /// Polynomial coefficients for rSCAN/r2SCAN exchange switching function $f_x(\alpha)$ on $[0, 2.5]$,
 /// ordered from $\alpha^7$ down to $\alpha^0$ (matching LibXC `rscan_fx`).
-const RSCAN_FX: [f64; 8] = [
+pub(crate) const RSCAN_FX: [f64; 8] = [
     -0.023185843322,
     0.234528941479,
     -0.887998041597,

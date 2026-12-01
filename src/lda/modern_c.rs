@@ -113,7 +113,7 @@ impl LdaFunctional for TihXc {
     fn eval_exc(&self, np: usize, _rho: &[f64], zk: &mut [f64]) {
         zk[..np].fill(0.0);
     }
-    fn eval_exc_vxc(&self, np: usize, rho: &[f64], mut zk: Option<&mut [f64]>, mut vrho: Option<&mut [f64]>) {
+    fn eval_exc_vxc(&self, np: usize, rho: &[f64], zk: Option<&mut [f64]>, vrho: Option<&mut [f64]>) {
         const P: [f64; 25] = [
             -1.0953, -0.0334789, 0.414661, -0.152399, -0.354691,
              0.0390837, -0.0748531, -0.136598, -1.41063, 0.00496577,
@@ -128,8 +128,8 @@ impl LdaFunctional for TihXc {
             }
             v
         };
-        if let Some(z) = zk.as_deref_mut() { z[..np].fill(0.0); }
-        if let Some(vr) = vrho.as_deref_mut() {
+        if let Some(z) = zk { z[..np].fill(0.0); }
+        if let Some(vr) = vrho {
             match self.spin {
                 Spin::Unpolarized => {
                     for i in 0..np {

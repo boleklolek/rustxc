@@ -17,8 +17,8 @@ pub fn par_eval_lda_exc_vxc<F: LdaFunctional + ?Sized>(
     func: &F,
     np: usize,
     rho: &[f64],
-    mut zk: Option<&mut [f64]>,
-    mut vrho: Option<&mut [f64]>,
+    zk: Option<&mut [f64]>,
+    vrho: Option<&mut [f64]>,
 ) {
     let spin = func.spin();
     let channels = spin.channels();
@@ -38,7 +38,7 @@ pub fn par_eval_lda_exc_vxc<F: LdaFunctional + ?Sized>(
 
     let rho_slice = &rho[..np * channels];
 
-    match (zk.as_deref_mut(), vrho.as_deref_mut()) {
+    match (zk, vrho) {
         (Some(z), Some(v)) => {
             z[..np]
                 .par_chunks_mut(DEFAULT_CHUNK_SIZE)
@@ -229,38 +229,39 @@ pub fn par_eval_mgga_exc_vxc<F: MggaFunctional + ?Sized>(
     }
 
     // Standard case without Laplacian: zk + vrho + vsigma + vtau
-    if lapl.is_none() && vlapl.is_none() {
-        if let (Some(z), Some(vr), Some(vs), Some(vt)) = (
+    if lapl.is_none()
+        && vlapl.is_none()
+        && let (Some(z), Some(vr), Some(vs), Some(vt)) = (
             zk.as_deref_mut(),
             vrho.as_deref_mut(),
             vsigma.as_deref_mut(),
             vtau.as_deref_mut(),
-        ) {
-            z[..np]
-                .par_chunks_mut(DEFAULT_CHUNK_SIZE)
-                .zip(vr[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
-                .zip(vs[..np * sigma_channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels))
-                .zip(vt[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
-                .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
-                .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
-                .zip(tau_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
-                .for_each(|((((((zc, vrc), vsc), vtc), rc), sc), tc)| {
-                    let chunk_np = zc.len();
-                    func.eval_exc_vxc(
-                        chunk_np,
-                        rc,
-                        sc,
-                        None,
-                        tc,
-                        Some(zc),
-                        Some(vrc),
-                        Some(vsc),
-                        None,
-                        Some(vtc),
-                    );
-                });
-            return;
-        }
+        )
+    {
+        z[..np]
+            .par_chunks_mut(DEFAULT_CHUNK_SIZE)
+            .zip(vr[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+            .zip(vs[..np * sigma_channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * sigma_channels))
+            .zip(vt[..np * channels].par_chunks_mut(DEFAULT_CHUNK_SIZE * channels))
+            .zip(rho_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+            .zip(sigma_slice.par_chunks(DEFAULT_CHUNK_SIZE * sigma_channels))
+            .zip(tau_slice.par_chunks(DEFAULT_CHUNK_SIZE * channels))
+            .for_each(|((((((zc, vrc), vsc), vtc), rc), sc), tc)| {
+                let chunk_np = zc.len();
+                func.eval_exc_vxc(
+                    chunk_np,
+                    rc,
+                    sc,
+                    None,
+                    tc,
+                    Some(zc),
+                    Some(vrc),
+                    Some(vsc),
+                    None,
+                    Some(vtc),
+                );
+            });
+        return;
     }
 
     func.eval_exc_vxc(np, rho, sigma, lapl, tau, zk, vrho, vsigma, vlapl, vtau);

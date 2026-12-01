@@ -50,10 +50,10 @@ impl BeefvdwExchange {
         let mut p_prev = Dual::constant(1.0);
         let mut p_curr = xi;
         let mut fx = Dual::constant(BEEFVDW_COEFFS[0]) * p_prev + p_curr * BEEFVDW_COEFFS[1];
-        for m in 2..30 {
+        for (m, &coeff) in BEEFVDW_COEFFS.iter().enumerate().skip(2) {
             let mf = m as f64;
             let p_next = (xi * p_curr * (2.0 * mf - 1.0) - p_prev * (mf - 1.0)) / mf;
-            fx = fx + p_next * BEEFVDW_COEFFS[m];
+            fx = fx + p_next * coeff;
             p_prev = p_curr;
             p_curr = p_next;
         }

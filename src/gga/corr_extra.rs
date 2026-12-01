@@ -85,8 +85,8 @@ fn rc04_lda_dual(rs: Dual, z: Dual) -> Dual {
 #[inline(always)]
 fn eval_case21_bspline_dual(u: Dual, coefs: &[f64; 10]) -> Dual {
     let mut knots = [0.0_f64; 14];
-    for j in 0..14 {
-        knots[j] = (-3.0 + j as f64) / 7.0;
+    for (j, k) in knots.iter_mut().enumerate() {
+        *k = (-3.0 + j as f64) / 7.0;
     }
     let uv = u.val;
     // Cox-de Boor for k=3 on Dual u
@@ -235,7 +235,8 @@ impl GgaFunctional for TozerHandyXc {
             -0.0235810,
         ];
 
-        let (aa, bb, cc, dd, ww): (&[f64], &[i32], &[i32], &[i32], &[f64]) = match self.id {
+        type ThTable<'a> = (&'a [f64], &'a [i32], &'a [i32], &'a [i32], &'a [f64]);
+        let (aa, bb, cc, dd, ww): ThTable<'_> = match self.id {
             ids::XC_GGA_XC_TH1 => (&A_TH1, &B_TH1, &C_TH1, &D_TH1, &W_TH1),
             ids::XC_GGA_XC_TH_FC => (&A_TH1, &B_TH1, &C_TH1, &D_TH1, &W_TH_FC),
             ids::XC_GGA_XC_TH_FCFO => (&A_TH1, &B_TH1, &C_TH1, &D_TH1, &W_TH_FCFO),
