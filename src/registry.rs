@@ -417,6 +417,21 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         ids::XC_MGGA_X_EDMGGA => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::EdmggaExchange::new(spin)))),
         ids::XC_MGGA_C_CS => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::CsCorrelation::new(spin)))),
         ids::XC_HYB_MGGA_X_PJS18 => Some(FunctionalInstance::Mgga(Box::new(crate::mgga::Pjs18Exchange::new(spin)))),
+        735..=760 => crate::mgga::KtbmExchange::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_K_CSK1
+        | ids::XC_MGGA_K_CSK4
+        | ids::XC_MGGA_K_CSK_LOC1
+        | ids::XC_MGGA_K_CSK_LOC4
+        | ids::XC_MGGA_K_L04
+        | ids::XC_MGGA_K_L06
+        | ids::XC_MGGA_K_PC07
+        | ids::XC_MGGA_K_PC07_OPT
+        | ids::XC_MGGA_K_GEA2
+        | ids::XC_MGGA_K_GEA4
+        | ids::XC_MGGA_K_PGSL025
+        | ids::XC_MGGA_K_RDA => crate::mgga::MggaKinetic::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
         _ => {
             if let Some(recipe) = crate::mixed_generated::lookup_mixed_recipe(id) {
                 let info = get_info(id).cloned().expect("FunctionalInfo exists for all 702 functionals");
