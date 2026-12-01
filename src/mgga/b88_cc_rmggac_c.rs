@@ -12,7 +12,7 @@ use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{K_FACTOR_C, MIN_DENSITY, X_FACTOR_C};
 use crate::lda::pw92::{PARAMS_PW, PARAMS_PW_MOD};
 use crate::mgga::common::{
-    eval_mgga_c_dualvec, f_zeta_dv, g_pw92_dv, mphi_dv, pw92_mod_dv, rs_3d_dv,
+    eval_mgga_c_dualvec, f_zeta_dv, g_pw92_dv, mphi_dv, pw92_mod_dv, rs_3d_dv, x_minus_log1p_dv,
 };
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
@@ -64,14 +64,6 @@ impl MggaBatch5Correlation {
     }
 }
 
-#[inline(always)]
-fn x_minus_log1p_dv<const N: usize>(y: DualVec<N>) -> DualVec<N> {
-    if y.val.abs() < 1e-4 {
-        y * y * (0.5 - y * (1.0 / 3.0 - y * (0.25 - 0.2 * y)))
-    } else {
-        y - y.ln_1p()
-    }
-}
 
 /// Becke 1988 meta-GGA correlation (`XC_MGGA_C_B88`, ID 571): returns `f = rho * ec`.
 #[inline(always)]

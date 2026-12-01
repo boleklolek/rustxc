@@ -9,7 +9,8 @@ use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{MIN_DENSITY, X_FACTOR_C};
 use crate::mgga::common::enforce_fhc_unpol;
-use crate::mgga::mgga_batch6_b::{br89_v_dv, br89_x_dv};
+use crate::mgga::mbr_br89::{br89_v_dv, br89_x_dv};
+use crate::special::{bessel_i0_i1, lambert_w0};
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -17,40 +18,9 @@ const X_FACTOR_2D_C: f64 = 1.504505556127350098528211870828726895584; // 8 / (3 
 const X2S_2D: f64 = 0.1410473958869390717370198628901931464610; // 1 / (2 * sqrt(4 * pi))
 const X2S_2D_SQ: f64 = X2S_2D * X2S_2D;
 
-/// Principal branch of Lambert W function `W_0(z)` for `z >= -1/e` (Halley's method).
-#[inline]
-fn lambert_w0_scalar(z: f64) -> f64 {
-    let neg_inv_e = -(-1.0_f64).exp();
-    if z <= neg_inv_e {
-        return -1.0;
-    }
-    if z.abs() < 1e-16 {
-        return z;
-    }
-    let mut w = if z < 1.0 {
-        let p = (2.0 * (std::f64::consts::E * z + 1.0)).sqrt();
-        -1.0 + p * (1.0 - p * (1.0 / 3.0 - p * (11.0 / 72.0)))
-    } else {
-        let lz = z.ln();
-        lz - lz.ln()
-    };
-    for _ in 0..32 {
-        let ew = w.exp();
-        let wew = w * ew;
-        let diff = wew - z;
-        let denom = ew * (w + 1.0) - (w + 2.0) * diff / (2.0 * w + 2.0);
-        let step = diff / denom;
-        w -= step;
-        if step.abs() <= 2.0 * f64::EPSILON * (1.0 + w.abs()) {
-            break;
-        }
-    }
-    w
-}
-
 #[inline(always)]
 fn lambert_w0_dv<const N: usize>(z: DualVec<N>) -> DualVec<N> {
-    let w = lambert_w0_scalar(z.val);
+    let w = lambert_w0(z.val);
     let dwdz = 1.0 / (w.exp() * (1.0 + w));
     let mut der = [0.0; N];
     for i in 0..N {
@@ -59,56 +29,9 @@ fn lambert_w0_dv<const N: usize>(z: DualVec<N>) -> DualVec<N> {
     DualVec { val: w, der }
 }
 
-/// Modified Bessel functions `I_0(x)` and `I_1(x)` via power series / Hankel asymptotic series.
-#[inline]
-fn bessel_i0_i1_scalar(x_in: f64) -> (f64, f64) {
-    let x = x_in.abs();
-    let (i0, i1) = if x <= 18.0 {
-        let half_x = 0.5 * x;
-        let hx2 = half_x * half_x;
-        let mut t0 = 1.0;
-        let mut s0 = 1.0;
-        let mut t1 = half_x;
-        let mut s1 = half_x;
-        for k in 1..60 {
-            let kf = k as f64;
-            t0 *= hx2 / (kf * kf);
-            s0 += t0;
-            t1 *= hx2 / (kf * (kf + 1.0));
-            s1 += t1;
-            if t0.abs() < 1e-16 * s0.abs() && t1.abs() < 1e-16 * s1.abs() {
-                break;
-            }
-        }
-        (s0, s1)
-    } else {
-        // Asymptotic expansion: I_nu(x) ~ exp(x) / sqrt(2*pi*x) * sum_k a_k / x^k
-        let inv8x = 1.0 / (8.0 * x);
-        let mut s0 = 1.0;
-        let mut t0 = 1.0;
-        let mut s1 = 1.0;
-        let mut t1 = 1.0;
-        for k in 1..20 {
-            let kf = k as f64;
-            let num0 = (2.0 * kf - 1.0).powi(2);
-            t0 *= num0 * inv8x / kf;
-            s0 += t0;
-            let num1 = 4.0 - (2.0 * kf - 1.0).powi(2);
-            t1 *= -num1 * inv8x / kf;
-            s1 += t1;
-            if t0.abs() < 1e-16 * s0.abs() && t1.abs() < 1e-16 * s1.abs() {
-                break;
-            }
-        }
-        let pref = x.exp() / (2.0 * PI * x).sqrt();
-        (pref * s0, pref * s1)
-    };
-    (i0, if x_in < 0.0 { -i1 } else { i1 })
-}
-
 #[inline(always)]
 fn bessel_i0_dv<const N: usize>(x: DualVec<N>) -> DualVec<N> {
-    let (i0, i1) = bessel_i0_i1_scalar(x.val);
+    let (i0, i1) = bessel_i0_i1(x.val);
     let mut der = [0.0; N];
     for i in 0..N {
         der[i] = i1 * x.der[i];
@@ -198,8 +121,8 @@ impl MggaBatch6C {
         let t = t_s / r2;
         let c_val = (u - 4.0 * t + 0.5 * xs2) / 4.0;
         let arg = (c_val / PI).max(-0.9999999999) * (-1.0_f64).exp();
-        let y = lambert_w0_scalar(arg) + 1.0;
-        let (i0, _) = bessel_i0_i1_scalar(0.5 * y);
+        let y = lambert_w0(arg) + 1.0;
+        let (i0, _) = bessel_i0_i1(0.5 * y);
         let floor = f64::EPSILON.powf(2.0 / 3.0);
         let curv = (t - xs2 / 8.0).max(floor);
         let c_prp = 2.0 * 2.0_f64.sqrt() / (3.0 * PI);

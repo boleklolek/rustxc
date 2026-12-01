@@ -8,7 +8,6 @@ pub mod catalog_generated;
 pub mod constants;
 pub mod ffi;
 pub mod gga;
-pub mod hybrids;
 pub mod lda;
 pub mod mgga;
 pub mod mixed;
@@ -24,7 +23,6 @@ pub mod prelude {
     pub use crate::catalog_generated::{lookup_info_by_id, lookup_info_by_name, ALL_FUNCTIONALS};
     pub use crate::constants::*;
     pub use crate::gga::*;
-    pub use crate::hybrids::*;
     pub use crate::lda::*;
     pub use crate::mgga::*;
     pub use crate::registry::{create_functional, get_info, ids, FunctionalInstance};

@@ -13,82 +13,11 @@ use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{K_FACTOR_C, X2S_SPIN_SQ, X_FACTOR_C};
 use crate::mgga::common::{eval_mgga_x_from_fx_xs2_ts, eval_mgga_x_lapl_tau};
+use crate::special::brent_root;
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
 const BR89_MIN_Q: f64 = 5.0e-13;
-
-/// Brent's root-finding algorithm matching LibXC `xc_math_brent`.
-#[inline]
-fn brent_root<F: Fn(f64) -> f64>(f: F, mut a: f64, mut b: f64, tol: f64, max_iter: usize) -> f64 {
-    let mut fa = f(a);
-    let mut fb = f(b);
-    if fa == 0.0 {
-        return a;
-    }
-    if fb == 0.0 {
-        return b;
-    }
-    let mut c = b;
-    let mut fc = fb;
-    let mut d = b - a;
-    let mut e = d;
-
-    for _ in 0..max_iter {
-        if (fb > 0.0 && fc > 0.0) || (fb < 0.0 && fc < 0.0) {
-            c = a;
-            fc = fa;
-            d = b - a;
-            e = d;
-        }
-        if fc.abs() < fb.abs() {
-            a = b;
-            b = c;
-            c = a;
-            fa = fb;
-            fb = fc;
-            fc = fa;
-        }
-        let tol1 = 2.0 * f64::EPSILON * b.abs() + 0.5 * tol;
-        let xm = 0.5 * (c - b);
-        if xm.abs() <= tol1 || fb == 0.0 {
-            return b;
-        }
-        if e.abs() >= tol1 && fa.abs() > fb.abs() {
-            let s = fb / fa;
-            let (p, q) = if a == c {
-                (2.0 * xm * s, 1.0 - s)
-            } else {
-                let q0 = fa / fc;
-                let r = fb / fc;
-                (
-                    s * (2.0 * xm * q0 * (q0 - r) - (b - a) * (r - 1.0)),
-                    (q0 - 1.0) * (r - 1.0) * (s - 1.0),
-                )
-            };
-            let (p, q) = if p > 0.0 { (p, -q) } else { (-p, q) };
-            if 2.0 * p < (3.0 * xm * q - (tol1 * q).abs()).min((e * q).abs()) {
-                e = d;
-                d = p / q;
-            } else {
-                d = xm;
-                e = d;
-            }
-        } else {
-            d = xm;
-            e = d;
-        }
-        a = b;
-        fa = fb;
-        if d.abs() > tol1 {
-            b += d;
-        } else {
-            b += if xm >= 0.0 { tol1 } else { -tol1 };
-        }
-        fb = f(b);
-    }
-    b
-}
 
 /// Solves `x * exp(-2x/3) / (x - 2) = 2*pi^(2/3)/(3*Q)` (LibXC `xc_mgga_x_br89_get_x`).
 pub(crate) fn br89_get_x_scalar(q: f64) -> f64 {

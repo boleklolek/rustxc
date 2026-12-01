@@ -2,7 +2,7 @@
 
 use crate::autodiff::DualVec;
 use crate::constants::{K_FACTOR_C, MIN_DENSITY, RS_FACTOR, X2S_SPIN_SQ, X_FACTOR_C};
-use crate::lda::pw92::{Pw92ComponentParams, PARAMS_PW_MOD};
+use crate::lda::pw92::{Pw92ComponentParams, PARAMS_PW, PARAMS_PW_MOD};
 use crate::types::Spin;
 
 /// Enforces the Fermi-hole curvature bound $\sigma \le 8\rho\tau$ (matching LibXC `work_mgga_inc.c`
@@ -98,6 +98,45 @@ pub(crate) fn pw92_mod_dv<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> Dual
     let fpp0 = 4.0 / (9.0 * (2.0_f64.cbrt() - 1.0));
     let z4 = z.powi(4);
     e0 + ac * (fz / fpp0) * (1.0 - z4) + (e1 - e0) * fz * z4
+}
+
+/// Standard PW92 LDA correlation $\varepsilon_c^{\text{PW92}}(r_s, \zeta)$ (`PARAMS_PW`, `fpp0 = 1.709921`).
+#[inline(always)]
+pub(crate) fn pw92_std_dv<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> DualVec<N> {
+    let e0 = g_pw92_dv(rs, &PARAMS_PW.para);
+    let e1 = g_pw92_dv(rs, &PARAMS_PW.ferro);
+    let ac = -g_pw92_dv(rs, &PARAMS_PW.alpha);
+    let fz = f_zeta_dv(z);
+    let fpp0 = 1.709921;
+    let z4 = z.powi(4);
+    e0 + ac * (fz / fpp0) * (1.0 - z4) + (e1 - e0) * fz * z4
+}
+
+/// Cancellation-free $y - \ln(1 + y)$ (LibXC `xc_x_minus_log1p`) for `DualVec<N>`.
+#[inline(always)]
+pub(crate) fn x_minus_log1p_dv<const N: usize>(y: DualVec<N>) -> DualVec<N> {
+    if y.val.abs() < 1e-4 {
+        y * y * (0.5 - y * (1.0 / 3.0 - y * (0.25 - 0.2 * y)))
+    } else {
+        y - y.ln_1p()
+    }
+}
+
+/// Legendre polynomials $P_0(x), \dots, P_{K-1}(x)$ via standard recurrence for `DualVec<N>`.
+#[inline(always)]
+pub(crate) fn legendre_array<const K: usize, const N: usize>(x: DualVec<N>) -> [DualVec<N>; K] {
+    let mut p = [DualVec::constant(0.0); K];
+    if K > 0 {
+        p[0] = DualVec::constant(1.0);
+    }
+    if K > 1 {
+        p[1] = x;
+    }
+    for k in 2..K {
+        let kf = k as f64;
+        p[k] = ((2.0 * kf - 1.0) * x * p[k - 1] - (kf - 1.0) * p[k - 2]) / kf;
+    }
+    p
 }
 
 /// Analytical derivative $\partial G(r_s; p) / \partial r_s$ as `DualVec<N>`.

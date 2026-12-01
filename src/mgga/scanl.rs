@@ -152,93 +152,106 @@ impl MggaFunctional for ScanlCorrelation {
         mut vlapl: Option<&mut [f64]>,
         mut vtau: Option<&mut [f64]>,
     ) {
+        const CHUNK: usize = 256;
         let nch = self.spin.channels();
-        let mut ec_lda = vec![0.0; np];
-        let mut vlda = vec![0.0; np * nch];
-        self.pw92.eval_exc_vxc(np, rho, Some(&mut ec_lda), Some(&mut vlda));
+        let mut ec_lda = [0.0; CHUNK];
+        let mut vlda = [0.0; 2 * CHUNK];
         let need_v = vrho.is_some() || vsigma.is_some() || vlapl.is_some();
 
-        for i in 0..np {
-            if let Some(vt) = vtau.as_deref_mut() {
-                for s in 0..nch {
-                    vt[nch * i + s] = 0.0;
-                }
-            }
-            match self.spin {
-                Spin::Unpolarized => {
-                    let r = rho[i];
-                    let s = sigma[i];
-                    let l = lapl.map_or(0.0, |v| v[i]);
-                    if r <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(v) = vrho.as_deref_mut() { v[i] = 0.0; }
-                        if let Some(v) = vsigma.as_deref_mut() { v[i] = 0.0; }
-                        if let Some(v) = vlapl.as_deref_mut() { v[i] = 0.0; }
-                        continue;
-                    }
-                    let elda = ec_lda[i];
-                    // seeds: (d rho, d sigma, d lapl)
-                    let ev = |dr: f64, ds: f64, dl: f64| {
-                        let de_lda = dr * (vlda[i] - elda) / r;
-                        self.eps_dual(
-                            Dual::new(0.5 * r, 0.5 * dr),
-                            Dual::new(0.5 * r, 0.5 * dr),
-                            Dual::new(0.25 * s, 0.25 * ds),
-                            Dual::new(0.25 * s, 0.25 * ds),
-                            Dual::new(0.25 * s, 0.25 * ds),
-                            Dual::new(0.5 * l, 0.5 * dl),
-                            Dual::new(0.5 * l, 0.5 * dl),
-                            Dual::new(elda, de_lda),
-                        )
-                    };
-                    let e0 = ev(0.0, 0.0, 0.0).val;
-                    if let Some(z) = zk.as_deref_mut() { z[i] = e0; }
-                    if need_v {
-                        if let Some(v) = vrho.as_deref_mut() { v[i] = e0 + r * ev(1.0, 0.0, 0.0).der; }
-                        if let Some(v) = vsigma.as_deref_mut() { v[i] = r * ev(0.0, 1.0, 0.0).der; }
-                        if let Some(v) = vlapl.as_deref_mut() { v[i] = r * ev(0.0, 0.0, 1.0).der; }
+        let mut offset = 0;
+        while offset < np {
+            let len = (np - offset).min(CHUNK);
+            let r_chunk = &rho[offset * nch..(offset + len) * nch];
+            self.pw92.eval_exc_vxc(
+                len,
+                r_chunk,
+                Some(&mut ec_lda[..len]),
+                Some(&mut vlda[..len * nch]),
+            );
+
+            for i in 0..len {
+                let gi = offset + i;
+                if let Some(vt) = vtau.as_deref_mut() {
+                    for s in 0..nch {
+                        vt[nch * gi + s] = 0.0;
                     }
                 }
-                Spin::Polarized => {
-                    let (ra, rb) = (rho[2 * i], rho[2 * i + 1]);
-                    let (saa, sab, sbb) = (sigma[3 * i], sigma[3 * i + 1], sigma[3 * i + 2]);
-                    let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * i], v[2 * i + 1]));
-                    let rt = ra + rb;
-                    if rt <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(v) = vrho.as_deref_mut() { v[2 * i] = 0.0; v[2 * i + 1] = 0.0; }
-                        if let Some(v) = vsigma.as_deref_mut() { v[3 * i..3 * i + 3].fill(0.0); }
-                        if let Some(v) = vlapl.as_deref_mut() { v[2 * i] = 0.0; v[2 * i + 1] = 0.0; }
-                        continue;
-                    }
-                    let elda = ec_lda[i];
-                    let base = [ra, rb, saa, sab, sbb, la, lb];
-                    let ev = |k: Option<usize>| {
-                        let d = |j: usize| Dual::new(base[j], if Some(j) == k { 1.0 } else { 0.0 });
-                        let de_lda = match k {
-                            Some(0) => (vlda[2 * i] - elda) / rt,
-                            Some(1) => (vlda[2 * i + 1] - elda) / rt,
-                            _ => 0.0,
+                match self.spin {
+                    Spin::Unpolarized => {
+                        let r = rho[gi];
+                        let s = sigma[gi];
+                        let l = lapl.map_or(0.0, |v| v[gi]);
+                        if r <= MIN_DENSITY {
+                            if let Some(z) = zk.as_deref_mut() { z[gi] = 0.0; }
+                            if let Some(v) = vrho.as_deref_mut() { v[gi] = 0.0; }
+                            if let Some(v) = vsigma.as_deref_mut() { v[gi] = 0.0; }
+                            if let Some(v) = vlapl.as_deref_mut() { v[gi] = 0.0; }
+                            continue;
+                        }
+                        let elda = ec_lda[i];
+                        let ev = |dr: f64, ds: f64, dl: f64| {
+                            let de_lda = dr * (vlda[i] - elda) / r;
+                            self.eps_dual(
+                                Dual::new(0.5 * r, 0.5 * dr),
+                                Dual::new(0.5 * r, 0.5 * dr),
+                                Dual::new(0.25 * s, 0.25 * ds),
+                                Dual::new(0.25 * s, 0.25 * ds),
+                                Dual::new(0.25 * s, 0.25 * ds),
+                                Dual::new(0.5 * l, 0.5 * dl),
+                                Dual::new(0.5 * l, 0.5 * dl),
+                                Dual::new(elda, de_lda),
+                            )
                         };
-                        self.eps_dual(d(0), d(1), d(2), d(3), d(4), d(5), d(6), Dual::new(elda, de_lda))
-                    };
-                    let e0 = ev(None).val;
-                    if let Some(z) = zk.as_deref_mut() { z[i] = e0; }
-                    if need_v {
-                        if let Some(v) = vrho.as_deref_mut() {
-                            v[2 * i] = e0 + rt * ev(Some(0)).der;
-                            v[2 * i + 1] = e0 + rt * ev(Some(1)).der;
+                        let e0 = ev(0.0, 0.0, 0.0).val;
+                        if let Some(z) = zk.as_deref_mut() { z[gi] = e0; }
+                        if need_v {
+                            if let Some(v) = vrho.as_deref_mut() { v[gi] = e0 + r * ev(1.0, 0.0, 0.0).der; }
+                            if let Some(v) = vsigma.as_deref_mut() { v[gi] = r * ev(0.0, 1.0, 0.0).der; }
+                            if let Some(v) = vlapl.as_deref_mut() { v[gi] = r * ev(0.0, 0.0, 1.0).der; }
                         }
-                        if let Some(v) = vsigma.as_deref_mut() {
-                            for j in 0..3 { v[3 * i + j] = rt * ev(Some(2 + j)).der; }
+                    }
+                    Spin::Polarized => {
+                        let (ra, rb) = (rho[2 * gi], rho[2 * gi + 1]);
+                        let (saa, sab, sbb) = (sigma[3 * gi], sigma[3 * gi + 1], sigma[3 * gi + 2]);
+                        let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * gi], v[2 * gi + 1]));
+                        let rt = ra + rb;
+                        if rt <= MIN_DENSITY {
+                            if let Some(z) = zk.as_deref_mut() { z[gi] = 0.0; }
+                            if let Some(v) = vrho.as_deref_mut() { v[2 * gi] = 0.0; v[2 * gi + 1] = 0.0; }
+                            if let Some(v) = vsigma.as_deref_mut() { v[3 * gi..3 * gi + 3].fill(0.0); }
+                            if let Some(v) = vlapl.as_deref_mut() { v[2 * gi] = 0.0; v[2 * gi + 1] = 0.0; }
+                            continue;
                         }
-                        if let Some(v) = vlapl.as_deref_mut() {
-                            v[2 * i] = rt * ev(Some(5)).der;
-                            v[2 * i + 1] = rt * ev(Some(6)).der;
+                        let elda = ec_lda[i];
+                        let base = [ra, rb, saa, sab, sbb, la, lb];
+                        let ev = |k: Option<usize>| {
+                            let d = |j: usize| Dual::new(base[j], if Some(j) == k { 1.0 } else { 0.0 });
+                            let de_lda = match k {
+                                Some(0) => (vlda[2 * i] - elda) / rt,
+                                Some(1) => (vlda[2 * i + 1] - elda) / rt,
+                                _ => 0.0,
+                            };
+                            self.eps_dual(d(0), d(1), d(2), d(3), d(4), d(5), d(6), Dual::new(elda, de_lda))
+                        };
+                        let e0 = ev(None).val;
+                        if let Some(z) = zk.as_deref_mut() { z[gi] = e0; }
+                        if need_v {
+                            if let Some(v) = vrho.as_deref_mut() {
+                                v[2 * gi] = e0 + rt * ev(Some(0)).der;
+                                v[2 * gi + 1] = e0 + rt * ev(Some(1)).der;
+                            }
+                            if let Some(v) = vsigma.as_deref_mut() {
+                                for j in 0..3 { v[3 * gi + j] = rt * ev(Some(2 + j)).der; }
+                            }
+                            if let Some(v) = vlapl.as_deref_mut() {
+                                v[2 * gi] = rt * ev(Some(5)).der;
+                                v[2 * gi + 1] = rt * ev(Some(6)).der;
+                            }
                         }
                     }
                 }
             }
+            offset += len;
         }
     }
 }

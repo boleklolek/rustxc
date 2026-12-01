@@ -3,8 +3,11 @@ use rustxc::prelude::*;
 
 #[test]
 fn test_pbe0_hybrid() {
-    let pbe0 = Pbe0Hybrid::new(Spin::Unpolarized);
-    assert_eq!(pbe0.exact_exchange_fraction(), 0.25);
+    let FunctionalInstance::Gga(pbe0) = create_functional(ids::XC_HYB_GGA_XC_PBEH, Spin::Unpolarized)
+        .expect("PBEH functional")
+    else {
+        panic!("expected GGA instance for PBEH");
+    };
 
     let rho = [0.2, 0.8];
     let sigma = [0.05, 0.4];
@@ -47,8 +50,11 @@ fn test_pbe0_hybrid() {
 
 #[test]
 fn test_b3lyp_hybrid() {
-    let b3lyp = B3lypHybrid::new(Spin::Unpolarized);
-    assert_eq!(b3lyp.exact_exchange_fraction(), 0.20);
+    let FunctionalInstance::Gga(b3lyp) =
+        create_functional(ids::XC_HYB_GGA_XC_B3LYP, Spin::Unpolarized).expect("B3LYP functional")
+    else {
+        panic!("expected GGA instance for B3LYP");
+    };
 
     let rho = [0.3];
     let sigma = [0.1];

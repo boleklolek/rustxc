@@ -14,8 +14,8 @@ use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{MIN_DENSITY, RS_FACTOR, X2S_SPIN_SQ, X_FACTOR_C};
 use crate::lda::pw92::PARAMS_PW;
 use crate::mgga::common::{
-    eval_mgga_lapl_no_fhc_dualvec, eval_mgga_x_lapl, eval_mgga_x_lapl_tau, f_zeta_dv, g_pw92_dv,
-    rs_3d_dv,
+    eval_mgga_lapl_no_fhc_dualvec, eval_mgga_x_lapl, eval_mgga_x_lapl_tau, g_pw92_dv, pw92_std_dv,
+    rs_3d_dv, x_minus_log1p_dv,
 };
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
@@ -132,25 +132,6 @@ fn fx_jk(p: DualVec<3>, q: DualVec<3>) -> DualVec<3> {
     1.0 + b88_m1 * xs2 / (3.0 * xs2 - 2.0 * u)
 }
 
-#[inline(always)]
-fn x_minus_log1p_dv<const N: usize>(y: DualVec<N>) -> DualVec<N> {
-    if y.val.abs() < 1e-4 {
-        y * y * (0.5 - y * (1.0 / 3.0 - y * (0.25 - 0.2 * y)))
-    } else {
-        y - y.ln_1p()
-    }
-}
-
-#[inline(always)]
-fn pw92_std_dv<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> DualVec<N> {
-    let e0 = g_pw92_dv(rs, &PARAMS_PW.para);
-    let e1 = g_pw92_dv(rs, &PARAMS_PW.ferro);
-    let ac = -g_pw92_dv(rs, &PARAMS_PW.alpha);
-    let fz = f_zeta_dv(z);
-    let fpp0 = 1.709921;
-    let z4 = z.powi(4);
-    e0 + ac * (fz / fpp0) * (1.0 - z4) + (e1 - e0) * fz * z4
-}
 
 #[inline(always)]
 fn eval_zlp_lp90_cc06_dv<const N: usize>(

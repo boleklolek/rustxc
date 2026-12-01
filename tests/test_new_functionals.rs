@@ -1,8 +1,4 @@
-use rustxc::gga::Vv10Correlation;
-use rustxc::hybrids::CamB3lypHybrid;
-use rustxc::mgga::TpssCorrelation;
-use rustxc::traits::{Functional, GgaFunctional, MggaFunctional};
-use rustxc::types::Spin;
+use rustxc::prelude::*;
 
 #[test]
 fn test_tpss_correlation_basic() {
@@ -44,8 +40,13 @@ fn test_tpss_correlation_basic() {
 
 #[test]
 fn test_cam_b3lyp_hybrid_basic() {
-    let cam = CamB3lypHybrid::new(Spin::Unpolarized);
-    assert!(cam.info().name.contains("CAM-B3LYP"));
+    let FunctionalInstance::Gga(cam) =
+        create_functional(ids::XC_HYB_GGA_XC_CAM_B3LYP, Spin::Unpolarized)
+            .expect("CAM-B3LYP functional")
+    else {
+        panic!("expected GGA instance for CAM-B3LYP");
+    };
+    assert!(cam.info().name.contains("CAM"));
 
     let rho = [0.2_f64, 0.5_f64];
     let sigma = [0.05_f64, 0.2_f64];
@@ -73,8 +74,12 @@ fn test_cam_b3lyp_hybrid_basic() {
 
 #[test]
 fn test_vv10_correlation_basic() {
-    let vv10 = Vv10Correlation::new(Spin::Unpolarized);
-    assert!(vv10.info().name.contains("VV10"));
+    let FunctionalInstance::Gga(vv10) =
+        create_functional(ids::XC_GGA_XC_VV10, Spin::Unpolarized).expect("VV10 functional")
+    else {
+        panic!("expected GGA instance for VV10");
+    };
+    assert!(vv10.info().codename.contains("VV10"));
 
     let rho = [0.15_f64, 0.3_f64];
     let sigma = [0.02_f64, 0.08_f64];

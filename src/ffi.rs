@@ -121,21 +121,45 @@ pub unsafe extern "C" fn xc_lda_exc(
             func.eval_exc(np, rho_slice, zk_slice);
         }
         FunctionalInstance::Gga(func) => {
+            const CHUNK: usize = 256;
             let channels = func.spin().channels();
             let s_channels = func.spin().sigma_channels();
             let rho_slice = slice::from_raw_parts(rho, np * channels);
-            let dummy_sigma = vec![0.0; np * s_channels];
             let zk_slice = slice::from_raw_parts_mut(zk, np);
-            func.eval_exc(np, rho_slice, &dummy_sigma, zk_slice);
+            let zero_sigma = [0.0; 3 * CHUNK];
+            let mut offset = 0;
+            while offset < np {
+                let len = (np - offset).min(CHUNK);
+                func.eval_exc(
+                    len,
+                    &rho_slice[offset * channels..(offset + len) * channels],
+                    &zero_sigma[..len * s_channels],
+                    &mut zk_slice[offset..offset + len],
+                );
+                offset += len;
+            }
         }
         FunctionalInstance::Mgga(func) => {
+            const CHUNK: usize = 256;
             let channels = func.spin().channels();
             let s_channels = func.spin().sigma_channels();
             let rho_slice = slice::from_raw_parts(rho, np * channels);
-            let dummy_sigma = vec![0.0; np * s_channels];
-            let dummy_tau = vec![0.0; np * channels];
             let zk_slice = slice::from_raw_parts_mut(zk, np);
-            func.eval_exc(np, rho_slice, &dummy_sigma, None, &dummy_tau, zk_slice);
+            let zero_sigma = [0.0; 3 * CHUNK];
+            let zero_tau = [0.0; 2 * CHUNK];
+            let mut offset = 0;
+            while offset < np {
+                let len = (np - offset).min(CHUNK);
+                func.eval_exc(
+                    len,
+                    &rho_slice[offset * channels..(offset + len) * channels],
+                    &zero_sigma[..len * s_channels],
+                    None,
+                    &zero_tau[..len * channels],
+                    &mut zk_slice[offset..offset + len],
+                );
+                offset += len;
+            }
         }
     }
 }
@@ -167,34 +191,53 @@ pub unsafe extern "C" fn xc_lda_exc_vxc(
                 func.eval_exc_vxc(np, rho_slice, zk_slice, vrho_slice);
             }
             FunctionalInstance::Gga(func) => {
+                const CHUNK: usize = 256;
                 let channels = func.spin().channels();
                 let s_channels = func.spin().sigma_channels();
                 let rho_slice = slice::from_raw_parts(rho, np * channels);
-                let dummy_sigma = vec![0.0; np * s_channels];
-                let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
-                let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
-                func.eval_exc_vxc(np, rho_slice, &dummy_sigma, zk_slice, vrho_slice, None);
+                let mut zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+                let mut vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+                let zero_sigma = [0.0; 3 * CHUNK];
+                let mut offset = 0;
+                while offset < np {
+                    let len = (np - offset).min(CHUNK);
+                    func.eval_exc_vxc(
+                        len,
+                        &rho_slice[offset * channels..(offset + len) * channels],
+                        &zero_sigma[..len * s_channels],
+                        zk_slice.as_deref_mut().map(|s| &mut s[offset..offset + len]),
+                        vrho_slice.as_deref_mut().map(|s| &mut s[offset * channels..(offset + len) * channels]),
+                        None,
+                    );
+                    offset += len;
+                }
             }
             FunctionalInstance::Mgga(func) => {
+                const CHUNK: usize = 256;
                 let channels = func.spin().channels();
                 let s_channels = func.spin().sigma_channels();
                 let rho_slice = slice::from_raw_parts(rho, np * channels);
-                let dummy_sigma = vec![0.0; np * s_channels];
-                let dummy_tau = vec![0.0; np * channels];
-                let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
-                let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
-                func.eval_exc_vxc(
-                    np,
-                    rho_slice,
-                    &dummy_sigma,
-                    None,
-                    &dummy_tau,
-                    zk_slice,
-                    vrho_slice,
-                    None,
-                    None,
-                    None,
-                );
+                let mut zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+                let mut vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+                let zero_sigma = [0.0; 3 * CHUNK];
+                let zero_tau = [0.0; 2 * CHUNK];
+                let mut offset = 0;
+                while offset < np {
+                    let len = (np - offset).min(CHUNK);
+                    func.eval_exc_vxc(
+                        len,
+                        &rho_slice[offset * channels..(offset + len) * channels],
+                        &zero_sigma[..len * s_channels],
+                        None,
+                        &zero_tau[..len * channels],
+                        zk_slice.as_deref_mut().map(|s| &mut s[offset..offset + len]),
+                        vrho_slice.as_deref_mut().map(|s| &mut s[offset * channels..(offset + len) * channels]),
+                        None,
+                        None,
+                        None,
+                    );
+                    offset += len;
+                }
             }
         }
     });
@@ -235,13 +278,26 @@ pub unsafe extern "C" fn xc_gga_exc(
         }
         FunctionalInstance::Mgga(func) => {
             if sigma.is_null() { return; }
+            const CHUNK: usize = 256;
             let channels = func.spin().channels();
             let s_channels = func.spin().sigma_channels();
             let rho_slice = slice::from_raw_parts(rho, np * channels);
             let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
-            let dummy_tau = vec![0.0; np * channels];
             let zk_slice = slice::from_raw_parts_mut(zk, np);
-            func.eval_exc(np, rho_slice, sigma_slice, None, &dummy_tau, zk_slice);
+            let zero_tau = [0.0; 2 * CHUNK];
+            let mut offset = 0;
+            while offset < np {
+                let len = (np - offset).min(CHUNK);
+                func.eval_exc(
+                    len,
+                    &rho_slice[offset * channels..(offset + len) * channels],
+                    &sigma_slice[offset * s_channels..(offset + len) * s_channels],
+                    None,
+                    &zero_tau[..len * channels],
+                    &mut zk_slice[offset..offset + len],
+                );
+                offset += len;
+            }
         }
     }
 }
@@ -292,26 +348,32 @@ pub unsafe extern "C" fn xc_gga_exc_vxc(
             }
             FunctionalInstance::Mgga(func) => {
                 if sigma.is_null() { return; }
+                const CHUNK: usize = 256;
                 let channels = func.spin().channels();
                 let s_channels = func.spin().sigma_channels();
                 let rho_slice = slice::from_raw_parts(rho, np * channels);
                 let sigma_slice = slice::from_raw_parts(sigma, np * s_channels);
-                let dummy_tau = vec![0.0; np * channels];
-                let zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
-                let vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
-                let vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
-                func.eval_exc_vxc(
-                    np,
-                    rho_slice,
-                    sigma_slice,
-                    None,
-                    &dummy_tau,
-                    zk_slice,
-                    vrho_slice,
-                    vsigma_slice,
-                    None,
-                    None,
-                );
+                let mut zk_slice = if !zk.is_null() { Some(slice::from_raw_parts_mut(zk, np)) } else { None };
+                let mut vrho_slice = if !vrho.is_null() { Some(slice::from_raw_parts_mut(vrho, np * channels)) } else { None };
+                let mut vsigma_slice = if !vsigma.is_null() { Some(slice::from_raw_parts_mut(vsigma, np * s_channels)) } else { None };
+                let zero_tau = [0.0; 2 * CHUNK];
+                let mut offset = 0;
+                while offset < np {
+                    let len = (np - offset).min(CHUNK);
+                    func.eval_exc_vxc(
+                        len,
+                        &rho_slice[offset * channels..(offset + len) * channels],
+                        &sigma_slice[offset * s_channels..(offset + len) * s_channels],
+                        None,
+                        &zero_tau[..len * channels],
+                        zk_slice.as_deref_mut().map(|s| &mut s[offset..offset + len]),
+                        vrho_slice.as_deref_mut().map(|s| &mut s[offset * channels..(offset + len) * channels]),
+                        vsigma_slice.as_deref_mut().map(|s| &mut s[offset * s_channels..(offset + len) * s_channels]),
+                        None,
+                        None,
+                    );
+                    offset += len;
+                }
             }
         }
     });

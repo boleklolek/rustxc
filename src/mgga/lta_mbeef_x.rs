@@ -19,7 +19,7 @@ use crate::constants::{
 use crate::lda::pw92::PARAMS_PW;
 use crate::mgga::common::{
     attenuation_erf_dv, eval_mgga_c_dualvec, eval_mgga_x_from_fx_rho_xs2_ts,
-    eval_mgga_x_from_fx_xs2_ts, f_zeta_dv, g_pw92_dv, rs_3d_dv,
+    eval_mgga_x_from_fx_xs2_ts, g_pw92_dv, legendre_array, pw92_std_dv, rs_3d_dv,
 };
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
@@ -67,22 +67,6 @@ const MBEEFVDW_COEFS: [[f64; 5]; 5] = [
     [1.41530486e-04, -1.00478906e-07, 2.01895739e-07, 3.97324768e-09, -3.40722258e-09],
 ];
 
-/// Legendre polynomials `P_0..P_{N-1}(x)` via standard recurrence.
-#[inline(always)]
-fn legendre_array<const N: usize, const M: usize>(x: DualVec<M>) -> [DualVec<M>; N] {
-    let mut p = [DualVec::constant(0.0); N];
-    if N > 0 {
-        p[0] = DualVec::constant(1.0);
-    }
-    if N > 1 {
-        p[1] = x;
-    }
-    for k in 2..N {
-        let kf = k as f64;
-        p[k] = ((2.0 * kf - 1.0) * x * p[k - 1] - (kf - 1.0) * p[k - 2]) / kf;
-    }
-    p
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MggaBatch5XVariant {
@@ -472,16 +456,6 @@ impl HltapwCorrelation {
     }
 }
 
-#[inline(always)]
-fn pw92_std_dv<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> DualVec<N> {
-    let e0 = g_pw92_dv(rs, &PARAMS_PW.para);
-    let e1 = g_pw92_dv(rs, &PARAMS_PW.ferro);
-    let ac = -g_pw92_dv(rs, &PARAMS_PW.alpha);
-    let fz = f_zeta_dv(z);
-    let fpp0 = 1.709921;
-    let z4 = z.powi(4);
-    e0 + ac * (fz / fpp0) * (1.0 - z4) + (e1 - e0) * fz * z4
-}
 
 impl Functional for HltapwCorrelation {
     #[inline(always)]

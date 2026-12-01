@@ -84,9 +84,11 @@ fn test_tpss_exchange() {
 
 #[test]
 fn test_hse06_hybrid() {
-    let hse = Hse06Hybrid::new(Spin::Unpolarized);
-    assert_eq!(hse.exact_exchange_fraction(), 0.25);
-    assert_relative_eq!(hse.omega(), 0.11, epsilon = 1e-14);
+    let FunctionalInstance::Gga(hse) =
+        create_functional(ids::XC_HYB_GGA_XC_HSE06, Spin::Unpolarized).expect("HSE06 functional")
+    else {
+        panic!("expected GGA instance for HSE06");
+    };
 
     let rho = [0.15];
     let sigma = [0.03];

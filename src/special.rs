@@ -510,3 +510,158 @@ pub fn exp_e1(x: f64) -> f64 {
         s * (1.0 + cheb_eval(8.0 / x - 1.0, &AE14_DATA))
     }
 }
+
+/// Principal branch of Lambert W function $W_0(z)$ for $z \ge -1/e$ (Halley's method).
+#[inline]
+pub fn lambert_w0(z: f64) -> f64 {
+    let neg_inv_e = -(-1.0_f64).exp();
+    if z <= neg_inv_e {
+        return -1.0;
+    }
+    if z.abs() < 1e-16 {
+        return z;
+    }
+    let mut w = if z < 1.0 {
+        let p = (2.0 * (std::f64::consts::E * z + 1.0)).sqrt();
+        -1.0 + p * (1.0 - p * (1.0 / 3.0 - p * (11.0 / 72.0)))
+    } else {
+        let lz = z.ln();
+        lz - lz.ln()
+    };
+    for _ in 0..32 {
+        let ew = w.exp();
+        let wew = w * ew;
+        let diff = wew - z;
+        let denom = ew * (w + 1.0) - (w + 2.0) * diff / (2.0 * w + 2.0);
+        let step = diff / denom;
+        w -= step;
+        if step.abs() <= 2.0 * f64::EPSILON * (1.0 + w.abs()) {
+            break;
+        }
+    }
+    w
+}
+
+/// Modified Bessel functions $(I_0(x), I_1(x))$ via power series ($|x| \le 18$) / Hankel asymptotic series.
+#[inline]
+pub fn bessel_i0_i1(x_in: f64) -> (f64, f64) {
+    let x = x_in.abs();
+    let (i0, i1) = if x <= 18.0 {
+        let half_x = 0.5 * x;
+        let hx2 = half_x * half_x;
+        let mut t0 = 1.0;
+        let mut s0 = 1.0;
+        let mut t1 = half_x;
+        let mut s1 = half_x;
+        for k in 1..60 {
+            let kf = k as f64;
+            t0 *= hx2 / (kf * kf);
+            s0 += t0;
+            t1 *= hx2 / (kf * (kf + 1.0));
+            s1 += t1;
+            if t0.abs() < 1e-16 * s0.abs() && t1.abs() < 1e-16 * s1.abs() {
+                break;
+            }
+        }
+        (s0, s1)
+    } else {
+        let inv8x = 1.0 / (8.0 * x);
+        let mut s0 = 1.0;
+        let mut t0 = 1.0;
+        let mut s1 = 1.0;
+        let mut t1 = 1.0;
+        for k in 1..20 {
+            let kf = k as f64;
+            let num0 = (2.0 * kf - 1.0).powi(2);
+            t0 *= num0 * inv8x / kf;
+            s0 += t0;
+            let num1 = 4.0 - (2.0 * kf - 1.0).powi(2);
+            t1 *= -num1 * inv8x / kf;
+            s1 += t1;
+            if t0.abs() < 1e-16 * s0.abs() && t1.abs() < 1e-16 * s1.abs() {
+                break;
+            }
+        }
+        let pref = x.exp() / (2.0 * std::f64::consts::PI * x).sqrt();
+        (pref * s0, pref * s1)
+    };
+    (i0, if x_in < 0.0 { -i1 } else { i1 })
+}
+
+/// Brent's root-finding algorithm matching LibXC `xc_math_brent`.
+#[inline]
+pub fn brent_root<F: Fn(f64) -> f64>(
+    f: F,
+    mut a: f64,
+    mut b: f64,
+    tol: f64,
+    max_iter: usize,
+) -> f64 {
+    let mut fa = f(a);
+    let mut fb = f(b);
+    if fa == 0.0 {
+        return a;
+    }
+    if fb == 0.0 {
+        return b;
+    }
+    let mut c = b;
+    let mut fc = fb;
+    let mut d = b - a;
+    let mut e = d;
+
+    for _ in 0..max_iter {
+        if (fb > 0.0 && fc > 0.0) || (fb < 0.0 && fc < 0.0) {
+            c = a;
+            fc = fa;
+            d = b - a;
+            e = d;
+        }
+        if fc.abs() < fb.abs() {
+            a = b;
+            b = c;
+            c = a;
+            fa = fb;
+            fb = fc;
+            fc = fa;
+        }
+        let tol1 = 2.0 * f64::EPSILON * b.abs() + 0.5 * tol;
+        let xm = 0.5 * (c - b);
+        if xm.abs() <= tol1 || fb == 0.0 {
+            return b;
+        }
+        if e.abs() >= tol1 && fa.abs() > fb.abs() {
+            let s = fb / fa;
+            let (p, q) = if a == c {
+                (2.0 * xm * s, 1.0 - s)
+            } else {
+                let q0 = fa / fc;
+                let r = fb / fc;
+                (
+                    s * (2.0 * xm * q0 * (q0 - r) - (b - a) * (r - 1.0)),
+                    (q0 - 1.0) * (r - 1.0) * (s - 1.0),
+                )
+            };
+            let (p, q) = if p > 0.0 { (p, -q) } else { (-p, q) };
+            if 2.0 * p < (3.0 * xm * q - (tol1 * q).abs()).min((e * q).abs()) {
+                e = d;
+                d = p / q;
+            } else {
+                d = xm;
+                e = d;
+            }
+        } else {
+            d = xm;
+            e = d;
+        }
+        a = b;
+        fa = fb;
+        if d.abs() > tol1 {
+            b += d;
+        } else {
+            b += if xm >= 0.0 { tol1 } else { -tol1 };
+        }
+        fb = f(b);
+    }
+    b
+}

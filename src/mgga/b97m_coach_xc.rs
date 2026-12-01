@@ -12,8 +12,8 @@ use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{K_FACTOR_C, MIN_DENSITY, X_FACTOR_C};
 use crate::lda::pw92::{PARAMS_PW, PARAMS_PW_MOD};
 use crate::mgga::common::{
-    attenuation_erf_dv, eval_mgga_c_dualvec, eval_mgga_from_spin_dualvec, f_zeta_dv, g_pw92_dv,
-    mphi_dv, pw92_mod_dv, rs_3d_dv,
+    attenuation_erf_dv, eval_mgga_c_dualvec, eval_mgga_from_spin_dualvec, g_pw92_dv,
+    legendre_array, mphi_dv, pw92_mod_dv, pw92_std_dv, rs_3d_dv,
 };
 use crate::mgga::tpss_tm_x::m_one_minus_recexp_dv;
 use crate::traits::{Functional, MggaFunctional};
@@ -106,14 +106,7 @@ const COACH_COS: [(f64, usize, usize); 23] = [
 
 #[inline(always)]
 fn legendre_12<const N: usize>(x: DualVec<N>) -> [DualVec<N>; 12] {
-    let mut p = [DualVec::constant(0.0); 12];
-    p[0] = DualVec::constant(1.0);
-    p[1] = x;
-    for k in 2..12 {
-        let kf = k as f64;
-        p[k] = ((2.0 * kf - 1.0) * x * p[k - 1] - (kf - 1.0) * p[k - 2]) / kf;
-    }
-    p
+    legendre_array::<12, N>(x)
 }
 
 #[inline(always)]
@@ -457,18 +450,7 @@ fn eval_coach_dv<const N: usize>(
     ex_tot + ec_ss_tot + ec_os
 }
 
-/// B98 (`XC_MGGA_XC_B98`, ID 598) total energy density `f = rho * exc` (depends on lapl + tau).
-#[inline(always)]
-fn pw92_std_dv<const N: usize>(rs: DualVec<N>, z: DualVec<N>) -> DualVec<N> {
-    let e0 = g_pw92_dv(rs, &PARAMS_PW.para);
-    let e1 = g_pw92_dv(rs, &PARAMS_PW.ferro);
-    let ac = -g_pw92_dv(rs, &PARAMS_PW.alpha);
-    let fz = f_zeta_dv(z);
-    let fpp0 = 1.709921;
-    let z4 = z.powi(4);
-    e0 + ac * (fz / fpp0) * (1.0 - z4) + (e1 - e0) * fz * z4
-}
-
+/// B98 (`XC_HYB_MGGA_XC_B98`, ID 598) total energy density `f = rho * exc` (depends on lapl + tau).
 #[inline(always)]
 fn eval_b98_dv<const N: usize>(
     ra: DualVec<N>,
