@@ -5,6 +5,7 @@
 
 use std::f64::consts::PI;
 
+use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{MIN_DENSITY, MIN_GRADIENT};
 use crate::lda::Pw92Correlation;
 use crate::traits::{Functional, GgaFunctional, LdaFunctional};
@@ -63,9 +64,12 @@ pub static PBEINT_C_INFO: FunctionalInfo = FunctionalInfo {
 
 #[derive(Debug, Clone)]
 pub struct PbeCorrelation {
+    id: i32,
     spin: Spin,
     beta: f64,
     gamma: f64,
+    bb: f64,
+    tscale: f64,
     pw92: Pw92Correlation,
 }
 
@@ -74,9 +78,12 @@ impl PbeCorrelation {
     pub fn new(spin: Spin) -> Self {
         let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
         Self {
+            id: ids::XC_GGA_C_PBE,
             spin,
             beta: 0.06672455060314922,
             gamma,
+            bb: 1.0,
+            tscale: 1.0,
             pw92: Pw92Correlation::new_mod(spin),
         }
     }
@@ -85,16 +92,40 @@ impl PbeCorrelation {
     pub fn with_params(spin: Spin, beta: f64) -> Self {
         let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
         Self {
+            id: ids::XC_GGA_C_PBE,
             spin,
             beta,
             gamma,
+            bb: 1.0,
+            tscale: 1.0,
+            pw92: Pw92Correlation::new_mod(spin),
+        }
+    }
+
+    /// Full PBE correlation variant with catalog ID and `(beta, gamma, bb, tscale)`.
+    pub fn with_full_params(
+        id: i32,
+        spin: Spin,
+        beta: f64,
+        gamma: f64,
+        bb: f64,
+        tscale: f64,
+    ) -> Self {
+        Self {
+            id,
+            spin,
+            beta,
+            gamma,
+            bb,
+            tscale,
             pw92: Pw92Correlation::new_mod(spin),
         }
     }
 
     /// Creates PBEsol correlation ($\beta = 0.046$)
     pub fn new_pbesol(spin: Spin) -> Self {
-        Self::with_params(spin, 0.046)
+        let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
+        Self::with_full_params(ids::XC_GGA_C_PBE_SOL, spin, 0.046, gamma, 1.0, 1.0)
     }
 
     /// Creates PBE_MOL correlation ($\beta = 0.08384$)
@@ -132,44 +163,49 @@ impl PbeCorrelation {
         let kf = (3.0 * PI * PI * rho).cbrt();
         let ks2 = 4.0 * kf / PI;
 
-        // t^2 = sigma / (4 * phi^2 * ks^2 * rho^2)
+        // t^2 = tscale^2 * sigma / (4 * phi^2 * ks^2 * rho^2)
+        let ts2 = self.tscale * self.tscale;
         let denom_t2 = 4.0 * phi * phi * ks2 * rho * rho;
         let t2 = if sigma > MIN_GRADIENT {
-            sigma / denom_t2
+            ts2 * sigma / denom_t2
         } else {
             0.0
         };
 
         // A = (beta / gamma) / [exp(-ec_lda / (gamma * phi^3)) - 1]
         let u = -ec_lda / (self.gamma * phi3);
-        let exp_u_m1 = (u.exp() - 1.0).max(1.0e-14);
-        let a = (self.beta / self.gamma) / exp_u_m1;
+        let exp_u_m1 = u.exp_m1();
+        let a = if exp_u_m1.abs() > 1.0e-30 {
+            (self.beta / self.gamma) / exp_u_m1
+        } else {
+            0.0
+        };
 
-        // G(t^2, A) = (1 + A*t^2) / (1 + A*t^2 + A^2 * t^4)
+        // G(t^2, A) = (1 + bb*A*t^2) / (1 + A*t^2 + bb*A^2 * t^4)
         let at2 = a * t2;
-        let num_g = 1.0 + at2;
-        let den_g = 1.0 + at2 + at2 * at2;
+        let num_g = 1.0 + self.bb * at2;
+        let den_g = 1.0 + at2 + self.bb * at2 * at2;
         let g = num_g / den_g;
 
         // w = (beta / gamma) * t^2 * G
         let w = (self.beta / self.gamma) * t2 * g;
 
         // H = gamma * phi^3 * ln(1 + w)
-        let h = self.gamma * phi3 * (1.0 + w).ln();
+        let h = self.gamma * phi3 * w.ln_1p();
         let zk = ec_lda + h;
 
         // === Derivatives ===
-        // dw / dt2 = (beta / gamma) * (1 + 2*A*t^2) / den_g^2
-        let dw_dt2 = (self.beta / self.gamma) * (1.0 + 2.0 * at2) / (den_g * den_g);
+        // dw / dt2 = (beta / gamma) * (1 + 2*bb*A*t^2) / den_g^2
+        let dw_dt2 = (self.beta / self.gamma) * (1.0 + 2.0 * self.bb * at2) / (den_g * den_g);
         let dh_dw = self.gamma * phi3 / (1.0 + w);
         let dh_dt2 = dh_dw * dw_dt2;
 
-        // dt2 / dsigma = 1 / denom_t2
-        let dt2_dsigma = 1.0 / denom_t2;
+        // dt2 / dsigma = tscale^2 / denom_t2
+        let dt2_dsigma = ts2 / denom_t2;
         let vsigma = rho * dh_dt2 * dt2_dsigma;
 
-        // dG / dA = - A * t^4 * (2 + A*t^2) / den_g^2
-        let dg_da = -a * t2 * t2 * (2.0 + at2) / (den_g * den_g);
+        // dG / dA = t^2 * (bb - 1 - 2*bb*A*t^2 - bb^2*A^2*t^4) / den_g^2
+        let dg_da = t2 * (self.bb - 1.0 - 2.0 * self.bb * at2 - self.bb * self.bb * at2 * at2) / (den_g * den_g);
         let dw_da = (self.beta / self.gamma) * t2 * dg_da;
         let dh_da = dh_dw * dw_da;
 
@@ -212,7 +248,7 @@ impl PbeCorrelation {
 impl Functional for PbeCorrelation {
     #[inline(always)]
     fn info(&self) -> &FunctionalInfo {
-        &PBE_C_INFO
+        lookup_info_by_id(self.id).unwrap_or(&PBE_C_INFO)
     }
 
     #[inline(always)]

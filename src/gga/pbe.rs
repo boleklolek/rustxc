@@ -5,6 +5,7 @@
 
 use std::f64::consts::PI;
 
+use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
@@ -45,6 +46,7 @@ pub static PBESOL_X_INFO: FunctionalInfo = FunctionalInfo {
 
 #[derive(Debug, Clone)]
 pub struct PbeExchange {
+    id: i32,
     spin: Spin,
     kappa: f64,
     mu: f64,
@@ -54,6 +56,7 @@ impl PbeExchange {
     /// Creates standard PBE exchange ($\kappa = 0.804, \mu = 0.2195149727645171$)
     pub fn new(spin: Spin) -> Self {
         Self {
+            id: ids::XC_GGA_X_PBE,
             spin,
             kappa: 0.804,
             mu: 0.2195149727645171,
@@ -62,12 +65,18 @@ impl PbeExchange {
 
     /// Creates PBE exchange with custom parameters (e.g. revPBE with $\kappa = 1.245$, or PBEsol with $\mu = 10/81$)
     pub fn with_params(spin: Spin, kappa: f64, mu: f64) -> Self {
-        Self { spin, kappa, mu }
+        Self { id: ids::XC_GGA_X_PBE, spin, kappa, mu }
+    }
+
+    /// Creates a PBE exchange variant with explicit catalog ID and parameters.
+    pub fn with_id_params(id: i32, spin: Spin, kappa: f64, mu: f64) -> Self {
+        Self { id, spin, kappa, mu }
     }
 
     /// Creates PBEsol exchange ($\mu = 10/81, \kappa = 0.804$)
     pub fn new_pbesol(spin: Spin) -> Self {
         Self {
+            id: ids::XC_GGA_X_PBE_SOL,
             spin,
             kappa: 0.804,
             mu: 10.0 / 81.0,
@@ -76,12 +85,12 @@ impl PbeExchange {
 
     /// Creates PBE_MOL exchange ($\kappa = 0.804, \mu = 0.27583$)
     pub fn new_pbe_mol(spin: Spin) -> Self {
-        Self::with_params(spin, 0.8040, 0.27583)
+        Self::with_id_params(ids::XC_GGA_X_PBE_MOL, spin, 0.8040, 0.27583)
     }
 
     /// Creates APBE exchange ($\kappa = 0.804, \mu = 0.260$)
     pub fn new_apbe(spin: Spin) -> Self {
-        Self::with_params(spin, 0.8040, 0.260)
+        Self::with_id_params(ids::XC_GGA_X_APBE, spin, 0.8040, 0.260)
     }
 
     #[inline(always)]
@@ -130,7 +139,7 @@ impl PbeExchange {
 impl Functional for PbeExchange {
     #[inline(always)]
     fn info(&self) -> &FunctionalInfo {
-        &PBE_X_INFO
+        lookup_info_by_id(self.id).unwrap_or(&PBE_X_INFO)
     }
 
     #[inline(always)]

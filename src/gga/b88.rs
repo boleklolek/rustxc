@@ -3,6 +3,7 @@
 //! References:
 //! - A. D. Becke, Phys. Rev. A 38, 3098 (1988)
 
+use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD, TWO_CBRT};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
@@ -26,18 +27,24 @@ pub static B88_INFO: FunctionalInfo = FunctionalInfo {
 
 #[derive(Debug, Clone)]
 pub struct Becke88Exchange {
+    id: i32,
     spin: Spin,
     beta: f64,
+    gamma: f64,
 }
 
 impl Becke88Exchange {
-    /// Standard Becke 88 functional ($\beta = 0.0042$)
+    /// Standard Becke 88 functional ($\beta = 0.0042, \gamma = 6.0$)
     pub fn new(spin: Spin) -> Self {
-        Self { spin, beta: 0.0042 }
+        Self { id: ids::XC_GGA_X_B88, spin, beta: 0.0042, gamma: 6.0 }
     }
 
     pub fn with_beta(spin: Spin, beta: f64) -> Self {
-        Self { spin, beta }
+        Self { id: ids::XC_GGA_X_B88, spin, beta, gamma: 6.0 }
+    }
+
+    pub fn with_id_params(id: i32, spin: Spin, beta: f64, gamma: f64) -> Self {
+        Self { id, spin, beta, gamma }
     }
 
     /// Evaluates energy density and derivatives for a single spin channel:
@@ -65,12 +72,12 @@ impl Becke88Exchange {
         let x = s / rho_4_3;
         let asinh_x = x.asinh();
 
-        // D(x) = 1 + 6 * beta * x * asinh(x)
-        let d = 1.0 + 6.0 * self.beta * x * asinh_x;
+        // D(x) = 1 + gamma * beta * x * asinh(x)
+        let d = 1.0 + self.gamma * self.beta * x * asinh_x;
         let d_sq = d * d;
 
-        // D'(x) = 6 * beta * [ asinh(x) + x / sqrt(1 + x^2) ]
-        let d_prime = 6.0 * self.beta * (asinh_x + x / (1.0 + x * x).sqrt());
+        // D'(x) = gamma * beta * [ asinh(x) + x / sqrt(1 + x^2) ]
+        let d_prime = self.gamma * self.beta * (asinh_x + x / (1.0 + x * x).sqrt());
 
         // g(x) = x^2 / D(x)
         let g = (x * x) / d;
@@ -97,7 +104,7 @@ impl Becke88Exchange {
 impl Functional for Becke88Exchange {
     #[inline(always)]
     fn info(&self) -> &FunctionalInfo {
-        &B88_INFO
+        lookup_info_by_id(self.id).unwrap_or(&B88_INFO)
     }
 
     #[inline(always)]
