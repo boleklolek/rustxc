@@ -520,6 +520,35 @@ pub fn create_functional(id: i32, spin: Spin) -> Option<FunctionalInstance> {
         | ids::XC_MGGA_C_RREGTM
         | ids::XC_MGGA_C_REVTM => crate::mgga::TpssTmCorrelation::from_id(id, spin)
             .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_X_LTA
+        | ids::XC_MGGA_X_TLDA
+        | ids::XC_MGGA_X_HLTA
+        | ids::XC_MGGA_X_TAU_HCTH
+        | ids::XC_HYB_MGGA_X_BMK
+        | ids::XC_HYB_MGGA_X_TAU_HCTH
+        | ids::XC_MGGA_X_MBEEF
+        | ids::XC_MGGA_X_MBEEFVDW
+        | ids::XC_MGGA_X_GX
+        | ids::XC_MGGA_X_PBE_GX
+        | ids::XC_MGGA_X_EEL
+        | ids::XC_MGGA_X_TH
+        | ids::XC_HYB_MGGA_X_JS18 => crate::mgga::MggaBatch5Exchange::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_C_HLTAPW => Some(FunctionalInstance::Mgga(Box::new(
+            crate::mgga::HltapwCorrelation::new(spin),
+        ))),
+        ids::XC_MGGA_XC_B97M_V
+        | ids::XC_HYB_MGGA_XC_WB97M_V
+        | ids::XC_HYB_MGGA_XC_COACH
+        | ids::XC_HYB_MGGA_XC_GAS22
+        | ids::XC_HYB_MGGA_XC_B98 => crate::mgga::MggaBatch5Xc::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
+        ids::XC_MGGA_C_CC
+        | ids::XC_MGGA_C_CCALDA
+        | ids::XC_MGGA_C_B88
+        | ids::XC_MGGA_C_KCISK
+        | ids::XC_MGGA_C_RMGGAC => crate::mgga::MggaBatch5Correlation::from_id(id, spin)
+            .map(|f| FunctionalInstance::Mgga(Box::new(f))),
         _ => {
             let recipe = crate::mixed_generated::lookup_mixed_recipe(id)?;
             let info = get_info(id).cloned().expect("FunctionalInfo exists in catalog");
