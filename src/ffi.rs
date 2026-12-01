@@ -3,6 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::os::raw::{c_char, c_double, c_int};
+use std::ptr;
 use std::slice;
 
 use crate::registry::{create_functional, FunctionalInstance};
@@ -302,6 +303,35 @@ pub unsafe extern "C" fn xc_gga_exc_vxc(
             );
         }
     }
+}
+
+/// Evaluates meta-GGA energy density $\epsilon$ (`zk`)
+///
+/// # Safety
+/// Pointers must point to valid memory buffers of sufficient length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_mgga_exc(
+    p: *const XcFuncType,
+    np: usize,
+    rho: *const c_double,
+    sigma: *const c_double,
+    lapl: *const c_double,
+    tau: *const c_double,
+    zk: *mut c_double,
+) {
+    xc_mgga_exc_vxc(
+        p,
+        np,
+        rho,
+        sigma,
+        lapl,
+        tau,
+        zk,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+    );
 }
 
 /// Evaluates meta-GGA energy density and potentials $v_\rho, v_\sigma, v_\tau$

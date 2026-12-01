@@ -102,6 +102,20 @@ impl Dual {
     }
 
     #[inline(always)]
+    pub fn powi(self, n: i32) -> Self {
+        if n == 0 {
+            Self::constant(1.0)
+        } else if self.val == 0.0 && n > 0 {
+            Self::constant(0.0)
+        } else {
+            Self {
+                val: self.val.powi(n),
+                der: self.der * (n as f64) * self.val.powi(n - 1),
+            }
+        }
+    }
+
+    #[inline(always)]
     pub fn asinh(self) -> Self {
         Self {
             val: self.val.asinh(),

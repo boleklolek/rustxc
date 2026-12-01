@@ -7,7 +7,7 @@ use rustxc::types::Spin;
 #[test]
 fn test_tpss_correlation_basic() {
     let tpss_c = TpssCorrelation::new(Spin::Unpolarized);
-    assert!(tpss_c.info().name.contains("TPSS"));
+    assert!(tpss_c.info().codename.contains("TPSS") || tpss_c.info().name.contains("Tao"));
 
     let rho = [0.1_f64, 0.2_f64];
     let sigma = [0.01_f64, 0.04_f64];
