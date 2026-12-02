@@ -2,6 +2,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use std::ffi::CStr;
 use std::os::raw::{c_char, c_double, c_int};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
@@ -12,8 +13,16 @@ fn ffi_guard<T>(default: T, f: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(default)
 }
 
+use crate::constants::MIN_DENSITY;
+use crate::ext_params_generated::lookup_ext_params;
 use crate::registry::{create_functional, FunctionalInstance};
 use crate::types::Spin;
+
+/// Lightweight functional metadata handle compatible with LibXC's `xc_func_info_type`
+#[repr(C)]
+pub struct XcFuncInfoType {
+    pub functional_id: c_int,
+}
 
 /// Opaque wrapper structure compatible with LibXC's `xc_func_type` pointer handles
 #[repr(C)]
@@ -21,6 +30,17 @@ pub struct XcFuncType {
     pub functional_id: c_int,
     pub spin: c_int,
     pub instance: *mut FunctionalInstance,
+    pub info: XcFuncInfoType,
+    pub dens_threshold: c_double,
+    pub zeta_threshold: c_double,
+    pub sigma_threshold: c_double,
+    pub tau_threshold: c_double,
+    pub enforce_fhc: c_int,
+    pub cam_omega: c_double,
+    pub cam_alpha: c_double,
+    pub cam_beta: c_double,
+    pub exx_coef: c_double,
+    pub ext_params: *mut Vec<f64>,
 }
 
 pub const XC_UNPOLARIZED: c_int = 1;
@@ -36,6 +56,17 @@ pub unsafe extern "C" fn xc_func_alloc() -> *mut XcFuncType {
         functional_id: 0,
         spin: 0,
         instance: std::ptr::null_mut(),
+        info: XcFuncInfoType { functional_id: 0 },
+        dens_threshold: MIN_DENSITY,
+        zeta_threshold: 0.0,
+        sigma_threshold: 0.0,
+        tau_threshold: 0.0,
+        enforce_fhc: 1,
+        cam_omega: 0.0,
+        cam_alpha: 0.0,
+        cam_beta: 0.0,
+        exx_coef: 0.0,
+        ext_params: std::ptr::null_mut(),
     }))
 }
 
@@ -78,6 +109,26 @@ pub unsafe extern "C" fn xc_func_init(
                 (*p).functional_id = functional;
                 (*p).spin = spin;
                 (*p).instance = Box::into_raw(boxed);
+                (*p).info.functional_id = functional;
+                (*p).dens_threshold = MIN_DENSITY;
+                (*p).zeta_threshold = 0.0;
+                (*p).sigma_threshold = 0.0;
+                (*p).tau_threshold = 0.0;
+                (*p).enforce_fhc = 1;
+                if let Some(h) = crate::hyb_nlc_generated::lookup_hyb_nlc(functional) {
+                    (*p).cam_omega = h.cam_omega;
+                    (*p).cam_alpha = h.cam_alpha;
+                    (*p).cam_beta = h.cam_beta;
+                    (*p).exx_coef = h.exx;
+                } else {
+                    (*p).cam_omega = 0.0;
+                    (*p).cam_alpha = 0.0;
+                    (*p).cam_beta = 0.0;
+                    (*p).exx_coef = 0.0;
+                }
+                let specs = lookup_ext_params(functional);
+                let defaults: Vec<f64> = specs.iter().map(|s| s.default_value).collect();
+                (*p).ext_params = Box::into_raw(Box::new(defaults));
                 0
             }
             None => -1,
@@ -91,9 +142,46 @@ pub unsafe extern "C" fn xc_func_init(
 /// `p` must point to valid `XcFuncType` memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_end(p: *mut XcFuncType) {
-    if !p.is_null() && !(*p).instance.is_null() {
-        let _ = Box::from_raw((*p).instance);
-        (*p).instance = std::ptr::null_mut();
+    if !p.is_null() {
+        if !(*p).instance.is_null() {
+            let _ = Box::from_raw((*p).instance);
+            (*p).instance = std::ptr::null_mut();
+        }
+        if !(*p).ext_params.is_null() {
+            let _ = Box::from_raw((*p).ext_params);
+            (*p).ext_params = std::ptr::null_mut();
+        }
+    }
+}
+
+/// Zeroes outputs at grid points where total density $\rho \le \text{dens\_threshold}$.
+#[inline(always)]
+unsafe fn mask_below_dens_threshold(
+    p: *const XcFuncType,
+    np: usize,
+    rho: *const c_double,
+    spin: Spin,
+    bufs: &[(*mut c_double, usize)],
+) {
+    let thresh = (*p).dens_threshold;
+    if thresh <= MIN_DENSITY {
+        return;
+    }
+    let ch = spin.channels();
+    let rho_s = slice::from_raw_parts(rho, np * ch);
+    for i in 0..np {
+        let rtot = match spin {
+            Spin::Unpolarized => rho_s[i],
+            Spin::Polarized => rho_s[2 * i] + rho_s[2 * i + 1],
+        };
+        if rtot <= thresh {
+            for &(ptr, mult) in bufs {
+                if !ptr.is_null() {
+                    let s = slice::from_raw_parts_mut(ptr, np * mult);
+                    s[i * mult..(i + 1) * mult].fill(0.0);
+                }
+            }
+        }
     }
 }
 
@@ -162,6 +250,12 @@ pub unsafe extern "C" fn xc_lda_exc(
             }
         }
     }
+    let spin = match instance {
+        FunctionalInstance::Lda(f) => f.spin(),
+        FunctionalInstance::Gga(f) => f.spin(),
+        FunctionalInstance::Mgga(f) => f.spin(),
+    };
+    mask_below_dens_threshold(p, np, rho, spin, &[(zk, 1)]);
 }
 
 /// Evaluates LDA energy density and potential
@@ -240,6 +334,12 @@ pub unsafe extern "C" fn xc_lda_exc_vxc(
                 }
             }
         }
+        let spin = match instance {
+            FunctionalInstance::Lda(f) => f.spin(),
+            FunctionalInstance::Gga(f) => f.spin(),
+            FunctionalInstance::Mgga(f) => f.spin(),
+        };
+        mask_below_dens_threshold(p, np, rho, spin, &[(zk, 1), (vrho, spin.channels())]);
     });
 }
 
@@ -300,6 +400,12 @@ pub unsafe extern "C" fn xc_gga_exc(
             }
         }
     }
+    let spin = match instance {
+        FunctionalInstance::Lda(f) => f.spin(),
+        FunctionalInstance::Gga(f) => f.spin(),
+        FunctionalInstance::Mgga(f) => f.spin(),
+    };
+    mask_below_dens_threshold(p, np, rho, spin, &[(zk, 1)]);
 }
 
 /// Evaluates GGA energy density and potentials $v_\rho, v_\sigma$
@@ -376,6 +482,18 @@ pub unsafe extern "C" fn xc_gga_exc_vxc(
                 }
             }
         }
+        let spin = match instance {
+            FunctionalInstance::Lda(f) => f.spin(),
+            FunctionalInstance::Gga(f) => f.spin(),
+            FunctionalInstance::Mgga(f) => f.spin(),
+        };
+        mask_below_dens_threshold(
+            p,
+            np,
+            rho,
+            spin,
+            &[(zk, 1), (vrho, spin.channels()), (vsigma, spin.sigma_channels())],
+        );
     });
 }
 
@@ -486,6 +604,20 @@ pub unsafe extern "C" fn xc_mgga_exc_vxc(
                 if !vtau.is_null() { slice::from_raw_parts_mut(vtau, np * channels).fill(0.0); }
             }
         }
+        let spin = match instance {
+            FunctionalInstance::Lda(f) => f.spin(),
+            FunctionalInstance::Gga(f) => f.spin(),
+            FunctionalInstance::Mgga(f) => f.spin(),
+        };
+        let ch = spin.channels();
+        let sch = spin.sigma_channels();
+        mask_below_dens_threshold(
+            p,
+            np,
+            rho,
+            spin,
+            &[(zk, 1), (vrho, ch), (vsigma, sch), (vlapl, ch), (vtau, ch)],
+        );
     });
 }
 
@@ -603,8 +735,7 @@ pub unsafe extern "C" fn xc_hyb_exx_coef(p: *const XcFuncType) -> c_double {
     if p.is_null() {
         return 0.0;
     }
-    let id = (*p).functional_id;
-    crate::hyb_nlc_generated::lookup_hyb_nlc(id).map_or(0.0, |h| h.exx)
+    (*p).exx_coef
 }
 
 /// Returns Coulomb-attenuated parameters (omega, alpha, beta) for any functional
@@ -621,16 +752,9 @@ pub unsafe extern "C" fn xc_hyb_cam_coef(
     if p.is_null() {
         return;
     }
-    let id = (*p).functional_id;
-    if let Some(h) = crate::hyb_nlc_generated::lookup_hyb_nlc(id) {
-        if !omega.is_null() { *omega = h.cam_omega; }
-        if !alpha.is_null() { *alpha = h.cam_alpha; }
-        if !beta.is_null() { *beta = h.cam_beta; }
-    } else {
-        if !omega.is_null() { *omega = 0.0; }
-        if !alpha.is_null() { *alpha = 0.0; }
-        if !beta.is_null() { *beta = 0.0; }
-    }
+    if !omega.is_null() { *omega = (*p).cam_omega; }
+    if !alpha.is_null() { *alpha = (*p).cam_alpha; }
+    if !beta.is_null() { *beta = (*p).cam_beta; }
 }
 
 /// Returns non-local correlation parameters (nlc_b, nlc_C) for any functional
@@ -803,6 +927,12 @@ pub unsafe extern "C" fn xc_lda_fxc(
                 }
             }
         }
+        let spin = match instance {
+            FunctionalInstance::Lda(f) => f.spin(),
+            FunctionalInstance::Gga(f) => f.spin(),
+            FunctionalInstance::Mgga(f) => f.spin(),
+        };
+        mask_below_dens_threshold(p, np, rho, spin, &[(v2rho2, spin.v2rho2_channels())]);
     });
 }
 
@@ -909,6 +1039,19 @@ pub unsafe extern "C" fn xc_gga_fxc(
                 }
             }
         }
+        let spin = match instance {
+            FunctionalInstance::Lda(f) => f.spin(),
+            FunctionalInstance::Gga(f) => f.spin(),
+            FunctionalInstance::Mgga(f) => f.spin(),
+        };
+        let rs_ch = if spin == Spin::Polarized { 6 } else { 1 };
+        mask_below_dens_threshold(
+            p,
+            np,
+            rho,
+            spin,
+            &[(v2rho2, spin.v2rho2_channels()), (v2rhosigma, rs_ch), (v2sigma2, rs_ch)],
+        );
     });
 }
 
@@ -1031,5 +1174,360 @@ pub unsafe extern "C" fn xc_mgga_fxc(
                 );
             }
         }
+        mask_below_dens_threshold(
+            p,
+            np,
+            rho,
+            spin,
+            &[
+                (v2rho2, c3),
+                (v2rhosigma, c6),
+                (v2rholapl, c4),
+                (v2rhotau, c4),
+                (v2sigma2, c6),
+                (v2sigmalapl, c6),
+                (v2sigmatau, c6),
+                (v2lapl2, c3),
+                (v2lapltau, c4),
+                (v2tau2, c3),
+            ],
+        );
     });
+}
+
+// ---------------------------------------------------------------------------
+// Threshold & External Parameter Setters / Getters (LibXC 7.1.2 C ABI)
+// ---------------------------------------------------------------------------
+
+/// Returns a pointer to the functional's `XcFuncInfoType` metadata handle.
+///
+/// # Safety
+/// `p` must point to a valid `XcFuncType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_get_info(p: *const XcFuncType) -> *const XcFuncInfoType {
+    if p.is_null() {
+        return ptr::null();
+    }
+    &(*p).info as *const XcFuncInfoType
+}
+
+/// Returns the number of external parameters for the functional described by `info`.
+///
+/// # Safety
+/// `info` must point to a valid `XcFuncInfoType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_info_get_n_ext_params(info: *const XcFuncInfoType) -> c_int {
+    if info.is_null() {
+        return 0;
+    }
+    lookup_ext_params((*info).functional_id).len() as c_int
+}
+
+/// Returns the NUL-terminated name of external parameter `number` (or null if out of range).
+///
+/// # Safety
+/// `info` must point to a valid `XcFuncInfoType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_info_get_ext_params_name(
+    info: *const XcFuncInfoType,
+    number: c_int,
+) -> *const c_char {
+    if info.is_null() || number < 0 {
+        return ptr::null();
+    }
+    let specs = lookup_ext_params((*info).functional_id);
+    specs
+        .get(number as usize)
+        .map_or(ptr::null(), |s| s.name.as_ptr())
+}
+
+/// Returns the default value of external parameter `number` (or `0.0` if out of range).
+///
+/// # Safety
+/// `info` must point to a valid `XcFuncInfoType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_info_get_ext_params_default_value(
+    info: *const XcFuncInfoType,
+    number: c_int,
+) -> c_double {
+    if info.is_null() || number < 0 {
+        return 0.0;
+    }
+    let specs = lookup_ext_params((*info).functional_id);
+    specs
+        .get(number as usize)
+        .map_or(0.0, |s| s.default_value)
+}
+
+/// Sets the density screening threshold for a functional (`rho <= t_dens` -> 0).
+///
+/// # Safety
+/// `p` must point to a valid `XcFuncType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_set_dens_threshold(p: *mut XcFuncType, t_dens: c_double) {
+    if !p.is_null() && t_dens >= 0.0 {
+        (*p).dens_threshold = t_dens.max(MIN_DENSITY);
+    }
+}
+
+/// Sets the spin polarization threshold for a functional.
+///
+/// # Safety
+/// `p` must point to a valid `XcFuncType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_set_zeta_threshold(p: *mut XcFuncType, t_zeta: c_double) {
+    if !p.is_null() && t_zeta >= 0.0 {
+        (*p).zeta_threshold = t_zeta;
+    }
+}
+
+/// Sets the reduced gradient threshold for a functional.
+///
+/// # Safety
+/// `p` must point to a valid `XcFuncType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_set_sigma_threshold(p: *mut XcFuncType, t_sigma: c_double) {
+    if !p.is_null() && t_sigma >= 0.0 {
+        (*p).sigma_threshold = t_sigma;
+    }
+}
+
+/// Sets the kinetic energy density threshold for a functional.
+///
+/// # Safety
+/// `p` must point to a valid `XcFuncType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_set_tau_threshold(p: *mut XcFuncType, t_tau: c_double) {
+    if !p.is_null() && t_tau >= 0.0 {
+        (*p).tau_threshold = t_tau;
+    }
+}
+
+/// Toggles Fermi-hole curvature enforcement.
+///
+/// # Safety
+/// `p` must point to a valid `XcFuncType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_set_fhc_enforcement(p: *mut XcFuncType, on: c_int) {
+    if !p.is_null() {
+        (*p).enforce_fhc = if on != 0 { 1 } else { 0 };
+    }
+}
+
+/// Rebuilds the underlying `FunctionalInstance` and hybrid coefficients for
+/// functionals whose parameters are dynamically tunable at runtime.
+unsafe fn rebuild_with_ext_params(p: *mut XcFuncType) {
+    let id = (*p).functional_id;
+    let spin = match (*p).spin {
+        XC_UNPOLARIZED => Spin::Unpolarized,
+        XC_POLARIZED => Spin::Polarized,
+        _ => return,
+    };
+    if (*p).ext_params.is_null() {
+        return;
+    }
+    let pars = &*(*p).ext_params;
+    use crate::catalog_generated::{ids, lookup_info_by_id};
+    use crate::gga::{Becke88Exchange, LypCorrelation, PbeCorrelation, PbeExchange, WpbehExchange};
+    use crate::lda::{SlaterExchange, VwnCorrelation};
+    use crate::mixed::MixedFunctional;
+
+    let rebuilt: Option<FunctionalInstance> = match id {
+        ids::XC_LDA_C_XALPHA if !pars.is_empty() => Some(FunctionalInstance::Lda(Box::new(
+            SlaterExchange::with_alpha(spin, pars[0]),
+        ))),
+        ids::XC_GGA_X_PBE
+        | ids::XC_GGA_X_PBE_R
+        | ids::XC_GGA_X_PBE_SOL
+        | ids::XC_GGA_X_PBE_MOL
+        | ids::XC_GGA_X_APBE
+            if pars.len() >= 2 =>
+        {
+            Some(FunctionalInstance::Gga(Box::new(
+                PbeExchange::with_id_params(id, spin, pars[0], pars[1]),
+            )))
+        }
+        ids::XC_GGA_X_B88 if pars.len() >= 2 => Some(FunctionalInstance::Gga(Box::new(
+            Becke88Exchange::with_id_params(id, spin, pars[0], pars[1]),
+        ))),
+        ids::XC_GGA_C_PBE if pars.len() >= 2 => Some(FunctionalInstance::Gga(Box::new(
+            PbeCorrelation::with_full_params(
+                id,
+                spin,
+                pars[0],
+                pars[1],
+                *pars.get(2).unwrap_or(&1.0),
+                *pars.get(3).unwrap_or(&1.0),
+            ),
+        ))),
+        ids::XC_GGA_C_LYP if pars.len() >= 4 => Some(FunctionalInstance::Gga(Box::new(
+            LypCorrelation::with_params(spin, pars[0], pars[1], pars[2], pars[3]),
+        ))),
+        ids::XC_GGA_X_WPBEH if !pars.is_empty() => {
+            (*p).cam_omega = pars[0];
+            Some(FunctionalInstance::Gga(Box::new(WpbehExchange::with_omega(
+                spin, pars[0],
+            ))))
+        }
+        ids::XC_HYB_GGA_XC_B3LYP if pars.len() >= 3 => {
+            let (a0, ax, ac) = (pars[0], pars[1], pars[2]);
+            (*p).exx_coef = a0;
+            (*p).cam_alpha = a0;
+            let info = lookup_info_by_id(id).cloned().expect("B3LYP info");
+            Some(FunctionalInstance::Gga(Box::new(MixedFunctional::new(
+                info,
+                spin,
+                0.0,
+                a0,
+                0.0,
+                0.0,
+                0.0,
+                vec![
+                    (1.0 - a0 - ax, FunctionalInstance::Lda(Box::new(SlaterExchange::new(spin)))),
+                    (ax, FunctionalInstance::Gga(Box::new(Becke88Exchange::new(spin)))),
+                    (1.0 - ac, FunctionalInstance::Lda(Box::new(VwnCorrelation::new_rpa(spin)))),
+                    (ac, FunctionalInstance::Gga(Box::new(LypCorrelation::new(spin)))),
+                ],
+            ))))
+        }
+        ids::XC_HYB_GGA_XC_PBEH if !pars.is_empty() => {
+            let a0 = pars[0];
+            (*p).exx_coef = a0;
+            (*p).cam_alpha = a0;
+            let info = lookup_info_by_id(id).cloned().expect("PBEH info");
+            Some(FunctionalInstance::Gga(Box::new(MixedFunctional::new(
+                info,
+                spin,
+                0.0,
+                a0,
+                0.0,
+                0.0,
+                0.0,
+                vec![
+                    (1.0 - a0, FunctionalInstance::Gga(Box::new(PbeExchange::new(spin)))),
+                    (1.0, FunctionalInstance::Gga(Box::new(PbeCorrelation::new(spin)))),
+                ],
+            ))))
+        }
+        _ => None,
+    };
+
+    if let Some(new_inst) = rebuilt {
+        if !(*p).instance.is_null() {
+            let _ = Box::from_raw((*p).instance);
+        }
+        (*p).instance = Box::into_raw(Box::new(new_inst));
+    }
+}
+
+/// Sets all external parameters of a functional from `ext_params`.
+///
+/// # Safety
+/// `p` must be initialized and `ext_params` must point to at least `n_ext_params` doubles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_set_ext_params(
+    p: *mut XcFuncType,
+    ext_params: *const c_double,
+) {
+    ffi_guard((), || {
+        if p.is_null() || (*p).ext_params.is_null() || ext_params.is_null() {
+            return;
+        }
+        let dst = &mut *(*p).ext_params;
+        if dst.is_empty() {
+            return;
+        }
+        let src = slice::from_raw_parts(ext_params, dst.len());
+        dst.copy_from_slice(src);
+        rebuild_with_ext_params(p);
+    });
+}
+
+/// Copies the current external parameters of a functional into `ext_params`.
+///
+/// # Safety
+/// `p` must be initialized and `ext_params` must point to at least `n_ext_params` doubles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_get_ext_params(
+    p: *const XcFuncType,
+    ext_params: *mut c_double,
+) {
+    ffi_guard((), || {
+        if p.is_null() || (*p).ext_params.is_null() || ext_params.is_null() {
+            return;
+        }
+        let src = &*(*p).ext_params;
+        if src.is_empty() {
+            return;
+        }
+        let dst = slice::from_raw_parts_mut(ext_params, src.len());
+        dst.copy_from_slice(src);
+    });
+}
+
+/// Sets a single external parameter by name.
+///
+/// # Safety
+/// `p` must be initialized and `name` must be a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_set_ext_params_name(
+    p: *mut XcFuncType,
+    name: *const c_char,
+    par: c_double,
+) {
+    ffi_guard((), || {
+        if p.is_null() || (*p).ext_params.is_null() || name.is_null() {
+            return;
+        }
+        let target = CStr::from_ptr(name);
+        let specs = lookup_ext_params((*p).functional_id);
+        if let Some(idx) = specs.iter().position(|s| s.name == target) {
+            let dst = &mut *(*p).ext_params;
+            if idx < dst.len() {
+                dst[idx] = par;
+                rebuild_with_ext_params(p);
+            }
+        }
+    });
+}
+
+/// Returns the current value of an external parameter by name (or `0.0` if not found).
+///
+/// # Safety
+/// `p` must be initialized and `name` must be a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_get_ext_params_name(
+    p: *const XcFuncType,
+    name: *const c_char,
+) -> c_double {
+    ffi_guard(0.0, || {
+        if p.is_null() || (*p).ext_params.is_null() || name.is_null() {
+            return 0.0;
+        }
+        let target = CStr::from_ptr(name);
+        let specs = lookup_ext_params((*p).functional_id);
+        if let Some(idx) = specs.iter().position(|s| s.name == target) {
+            let src = &*(*p).ext_params;
+            return *src.get(idx).unwrap_or(&0.0);
+        }
+        0.0
+    })
+}
+
+/// Returns the current value of external parameter `number` (or `0.0` if out of range).
+///
+/// # Safety
+/// `p` must be initialized.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_get_ext_params_value(
+    p: *const XcFuncType,
+    number: c_int,
+) -> c_double {
+    ffi_guard(0.0, || {
+        if p.is_null() || (*p).ext_params.is_null() || number < 0 {
+            return 0.0;
+        }
+        let src = &*(*p).ext_params;
+        *src.get(number as usize).unwrap_or(&0.0)
+    })
 }

@@ -279,3 +279,46 @@ fn test_c_abi_fxc_lda_gga_mgga() {
         xc_func_free(p);
     }
 }
+
+#[test]
+fn test_c_abi_thresholds_and_ext_params() {
+    unsafe {
+        let p = xc_func_alloc();
+
+        // 1. Density threshold screening on LDA_X (1)
+        assert_eq!(xc_func_init(p, 1, XC_UNPOLARIZED), 0);
+        xc_func_set_dens_threshold(p, 0.1);
+        let rho = [0.05_f64, 0.5];
+        let mut zk = [0.0_f64; 2];
+        let mut vr = [0.0_f64; 2];
+        xc_lda_exc_vxc(p, 2, rho.as_ptr(), zk.as_mut_ptr(), vr.as_mut_ptr());
+        assert_eq!(zk[0], 0.0);
+        assert_eq!(vr[0], 0.0);
+        assert!(zk[1] < 0.0 && vr[1] < 0.0);
+        xc_func_end(p);
+
+        // 2. External parameters on B3LYP (402): _a0, _ax, _ac
+        assert_eq!(xc_func_init(p, 402, XC_UNPOLARIZED), 0);
+        let info = xc_func_get_info(p);
+        assert_eq!(xc_func_info_get_n_ext_params(info), 3);
+        assert!((xc_func_info_get_ext_params_default_value(info, 0) - 0.2).abs() < 1e-12);
+        assert!((xc_func_get_ext_params_name(p, c"_a0".as_ptr()) - 0.2).abs() < 1e-12);
+
+        let r = [0.4_f64];
+        let s = [0.1_f64];
+        let mut zk_default = [0.0];
+        xc_gga_exc(p, 1, r.as_ptr(), s.as_ptr(), zk_default.as_mut_ptr());
+
+        // Tune _a0 from 0.20 -> 0.25 by name
+        xc_func_set_ext_params_name(p, c"_a0".as_ptr(), 0.25);
+        assert!((xc_hyb_exx_coef(p) - 0.25).abs() < 1e-12);
+        assert!((xc_func_get_ext_params_value(p, 0) - 0.25).abs() < 1e-12);
+
+        let mut zk_tuned = [0.0];
+        xc_gga_exc(p, 1, r.as_ptr(), s.as_ptr(), zk_tuned.as_mut_ptr());
+        assert!((zk_tuned[0] - zk_default[0]).abs() > 1e-4);
+
+        xc_func_end(p);
+        xc_func_free(p);
+    }
+}

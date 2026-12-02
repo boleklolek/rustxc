@@ -31,18 +31,34 @@ extern "C" {
 #define XC_FAMILY_HYB_MGGA     64
 #define XC_FAMILY_HYB_LDA     128
 
-/* Opaque functional handle */
-typedef struct xc_func_type {
-    void *instance;
-    int   functional_id;
-    int   nspin;
-} xc_func_type;
+/* Opaque functional handles */
+typedef struct xc_func_info_type {
+    int functional_id;
+} xc_func_info_type;
+
+typedef struct xc_func_type xc_func_type;
 
 /* Lifecycle */
 xc_func_type *xc_func_alloc(void);
 void xc_func_free(xc_func_type *p);
 int  xc_func_init(xc_func_type *p, int functional_id, int nspin);
 void xc_func_end(xc_func_type *p);
+const xc_func_info_type *xc_func_get_info(const xc_func_type *p);
+
+/* Thresholds & external parameters */
+void   xc_func_set_dens_threshold(xc_func_type *p, double t_dens);
+void   xc_func_set_zeta_threshold(xc_func_type *p, double t_zeta);
+void   xc_func_set_sigma_threshold(xc_func_type *p, double t_sigma);
+void   xc_func_set_tau_threshold(xc_func_type *p, double t_tau);
+void   xc_func_set_fhc_enforcement(xc_func_type *p, int on);
+int    xc_func_info_get_n_ext_params(const xc_func_info_type *info);
+const char *xc_func_info_get_ext_params_name(const xc_func_info_type *info, int number);
+double xc_func_info_get_ext_params_default_value(const xc_func_info_type *info, int number);
+void   xc_func_set_ext_params(xc_func_type *p, const double *ext_params);
+void   xc_func_get_ext_params(const xc_func_type *p, double *ext_params);
+void   xc_func_set_ext_params_name(xc_func_type *p, const char *name, double par);
+double xc_func_get_ext_params_name(const xc_func_type *p, const char *name);
+double xc_func_get_ext_params_value(const xc_func_type *p, int number);
 
 /* LDA evaluation */
 void xc_lda_exc(const xc_func_type *p, size_t np, const double *rho, double *zk);
