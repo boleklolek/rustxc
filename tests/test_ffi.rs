@@ -322,3 +322,152 @@ fn test_c_abi_thresholds_and_ext_params() {
         xc_func_free(p);
     }
 }
+
+#[test]
+fn test_c_abi_kxc_and_catalog_info() {
+    use rustxc::ffi::{
+        xc_available_functional_numbers, xc_func_info_get_family, xc_func_info_get_flags,
+        xc_func_info_get_kind, xc_func_info_get_number, xc_gga_kxc, xc_lda_kxc,
+        xc_maximum_name_length, xc_mgga_kxc, xc_number_of_functionals,
+    };
+
+    unsafe {
+        // 1. Catalog discovery & xc_func_info_get_*
+        let n_funcs = xc_number_of_functionals();
+        assert_eq!(n_funcs, rustxc::ALL_FUNCTIONALS.len() as i32);
+        assert!(n_funcs >= 700);
+        let max_len = xc_maximum_name_length();
+        assert!(max_len >= 20);
+        let mut nums = vec![0i32; n_funcs as usize];
+        xc_available_functional_numbers(nums.as_mut_ptr());
+        assert!(nums.contains(&1));
+        assert!(nums.contains(&101));
+        assert!(nums.contains(&402));
+        assert!(nums.contains(&531));
+
+        let p = xc_func_alloc();
+        assert_eq!(xc_func_init(p, 402, XC_UNPOLARIZED), 0);
+        let info = xc_func_get_info(p);
+        assert_eq!(xc_func_info_get_number(info), 402);
+        assert_eq!(xc_func_info_get_kind(info), 2); // XC_EXCHANGE_CORRELATION
+        assert_eq!(xc_func_info_get_family(info), 32); // XC_FAMILY_HYB_GGA
+        assert_ne!(xc_func_info_get_flags(info), 0);
+        xc_func_end(p);
+
+        // 2. LDA_X (1) kxc vs exact analytical 3rd derivative:
+        // e(rho) = -Cx * rho^(4/3), Cx = (3/4)*(3/pi)^(1/3)
+        // d^3e/drho^3 = (8/27) * Cx * rho^(-5/3)
+        let cx = 0.75 * (3.0 / std::f64::consts::PI).cbrt();
+        assert_eq!(xc_func_init(p, 1, XC_UNPOLARIZED), 0);
+        let rho_u = [0.5_f64];
+        let mut v3_u = [0.0_f64];
+        xc_lda_kxc(p, 1, rho_u.as_ptr(), v3_u.as_mut_ptr());
+        let expected_u = (8.0 / 27.0) * cx * rho_u[0].powf(-5.0 / 3.0);
+        assert!(
+            (v3_u[0] - expected_u).abs() / expected_u.abs() < 1e-7,
+            "LDA_X unpol kxc: got {}, expected {}",
+            v3_u[0],
+            expected_u
+        );
+        xc_func_end(p);
+
+        // LDA_X polarized: d^3e/drho_a^3 = (8/27) * Cx * 2^(1/3) * rho_a^(-5/3), mixed = 0
+        assert_eq!(xc_func_init(p, 1, XC_POLARIZED), 0);
+        let rho_p = [0.35_f64, 0.20];
+        let mut v3_p = [0.0_f64; 4];
+        xc_lda_kxc(p, 1, rho_p.as_ptr(), v3_p.as_mut_ptr());
+        let exp_aaa = (8.0 / 27.0) * cx * 2.0_f64.cbrt() * rho_p[0].powf(-5.0 / 3.0);
+        let exp_bbb = (8.0 / 27.0) * cx * 2.0_f64.cbrt() * rho_p[1].powf(-5.0 / 3.0);
+        assert!((v3_p[0] - exp_aaa).abs() / exp_aaa.abs() < 1e-7);
+        assert!(v3_p[1].abs() < 1e-10);
+        assert!(v3_p[2].abs() < 1e-10);
+        assert!((v3_p[3] - exp_bbb).abs() / exp_bbb.abs() < 1e-7);
+        xc_func_end(p);
+
+        // 3. GGA B3LYP (402) kxc polarized: check finite & matches FD of fxc
+        assert_eq!(xc_func_init(p, 402, XC_POLARIZED), 0);
+        let sig_p = [0.25_f64, 0.05, 0.15];
+        let mut v3r3 = [0.0_f64; 4];
+        let mut v3r2s = [0.0_f64; 9];
+        let mut v3rs2 = [0.0_f64; 12];
+        let mut v3s3 = [0.0_f64; 10];
+        xc_gga_kxc(
+            p,
+            1,
+            rho_p.as_ptr(),
+            sig_p.as_ptr(),
+            v3r3.as_mut_ptr(),
+            v3r2s.as_mut_ptr(),
+            v3rs2.as_mut_ptr(),
+            v3s3.as_mut_ptr(),
+        );
+        assert!(v3r3.iter().all(|v| v.is_finite() && *v != 0.0));
+        assert!(v3r2s.iter().all(|v| v.is_finite()));
+        assert!(v3rs2.iter().all(|v| v.is_finite()));
+        assert!(v3s3.iter().all(|v| v.is_finite()));
+
+        // Cross-check v3r3[0] against manual FD of xc_gga_fxc
+        let h = 1e-5;
+        let rho_plus = [rho_p[0] + h, rho_p[1]];
+        let rho_minus = [rho_p[0] - h, rho_p[1]];
+        let (mut fp, mut fm) = ([0.0; 3], [0.0; 3]);
+        let (mut dp1, mut dp2) = ([0.0; 6], [0.0; 6]);
+        xc_gga_fxc(
+            p, 1, rho_plus.as_ptr(), sig_p.as_ptr(),
+            fp.as_mut_ptr(), dp1.as_mut_ptr(), dp2.as_mut_ptr(),
+        );
+        xc_gga_fxc(
+            p, 1, rho_minus.as_ptr(), sig_p.as_ptr(),
+            fm.as_mut_ptr(), dp1.as_mut_ptr(), dp2.as_mut_ptr(),
+        );
+        let fd_aaa = (fp[0] - fm[0]) / (2.0 * h);
+        assert!(
+            (v3r3[0] - fd_aaa).abs() / fd_aaa.abs().max(1.0) < 1e-5,
+            "B3LYP v3rho3[0]: got {}, fd {}",
+            v3r3[0],
+            fd_aaa
+        );
+        xc_func_end(p);
+
+        // 4. MGGA SCAN_X (263) kxc unpolarized
+        assert_eq!(xc_func_init(p, 263, XC_UNPOLARIZED), 0);
+        let r_u = [0.4_f64];
+        let s_u = [0.15_f64];
+        let t_u = [0.5_f64];
+        let (mut r3, mut r2s, mut r2t, mut rs2, mut rst, mut rt2, mut s3, mut s2t, mut st2, mut t3) =
+            ([0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0], [0.0]);
+        xc_mgga_kxc(
+            p,
+            1,
+            r_u.as_ptr(),
+            s_u.as_ptr(),
+            std::ptr::null(),
+            t_u.as_ptr(),
+            r3.as_mut_ptr(),
+            r2s.as_mut_ptr(),
+            std::ptr::null_mut(),
+            r2t.as_mut_ptr(),
+            rs2.as_mut_ptr(),
+            std::ptr::null_mut(),
+            rst.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            rt2.as_mut_ptr(),
+            s3.as_mut_ptr(),
+            std::ptr::null_mut(),
+            s2t.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            st2.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            t3.as_mut_ptr(),
+        );
+        for v in [r3[0], r2s[0], r2t[0], rs2[0], rst[0], rt2[0], s3[0], s2t[0], st2[0], t3[0]] {
+            assert!(v.is_finite() && v != 0.0, "SCAN kxc component not finite/nonzero");
+        }
+        xc_func_end(p);
+        xc_func_free(p);
+    }
+}

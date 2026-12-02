@@ -12,6 +12,7 @@ pub mod ffi;
 pub mod fxc;
 pub mod gga;
 pub mod hyb_nlc_generated;
+pub mod kxc;
 pub mod lda;
 pub mod mgga;
 pub mod mixed;

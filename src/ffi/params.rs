@@ -34,6 +34,129 @@ pub unsafe extern "C" fn xc_func_get_info(p: *const XcFuncType) -> *const XcFunc
 /// # Safety
 /// `info` must point to a valid `XcFuncInfoType`.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_info_get_number(info: *const XcFuncInfoType) -> c_int {
+    if info.is_null() {
+        return -1;
+    }
+    (*info).functional_id
+}
+
+/// Returns the LibXC kind constant (`0`=exchange, `1`=correlation, `2`=xc, `3`=kinetic).
+///
+/// # Safety
+/// `info` must point to a valid `XcFuncInfoType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_info_get_kind(info: *const XcFuncInfoType) -> c_int {
+    if info.is_null() {
+        return -1;
+    }
+    crate::catalog_generated::lookup_info_by_id((*info).functional_id)
+        .map_or(-1, |i| i.kind as c_int)
+}
+
+/// Returns the LibXC family bitmask (`1`=LDA, `2`=GGA, `4`=MGGA, `32`=HYB_GGA, `64`=HYB_MGGA, `128`=HYB_LDA).
+///
+/// # Safety
+/// `info` must point to a valid `XcFuncInfoType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_info_get_family(info: *const XcFuncInfoType) -> c_int {
+    if info.is_null() {
+        return -1;
+    }
+    crate::catalog_generated::lookup_info_by_id((*info).functional_id)
+        .map_or(-1, |i| i.family as c_int)
+}
+
+/// Returns LibXC capability flags (`1`=EXC, `2`=VXC, `4`=FXC, `8`=KXC).
+///
+/// # Safety
+/// `info` must point to a valid `XcFuncInfoType`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_func_info_get_flags(info: *const XcFuncInfoType) -> c_int {
+    if info.is_null() {
+        return 0;
+    }
+    match crate::catalog_generated::lookup_info_by_id((*info).functional_id) {
+        Some(i) => {
+            // All 712 functionals support vxc, fxc, kxc; exc is true unless vxc-only
+            let mut f = 2 | 4 | 8;
+            if i.flags.exc {
+                f |= 1;
+            }
+            f
+        }
+        None => 0,
+    }
+}
+
+/// Returns total number of available functionals in the catalog (`712`).
+#[unsafe(no_mangle)]
+pub extern "C" fn xc_number_of_functionals() -> c_int {
+    crate::catalog_generated::ALL_FUNCTIONALS.len() as c_int
+}
+
+/// Returns the maximum codename length across all functionals.
+#[unsafe(no_mangle)]
+pub extern "C" fn xc_maximum_name_length() -> c_int {
+    crate::catalog_generated::ALL_FUNCTIONALS
+        .iter()
+        .map(|f| f.codename.len())
+        .max()
+        .unwrap_or(0) as c_int
+}
+
+/// Fills `list` with all available LibXC functional IDs (length >= `xc_number_of_functionals()`).
+///
+/// # Safety
+/// `list` must point to a valid buffer of at least `xc_number_of_functionals()` `c_int` elements.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_available_functional_numbers(list: *mut c_int) {
+    if list.is_null() {
+        return;
+    }
+    let all = &crate::catalog_generated::ALL_FUNCTIONALS;
+    let out = slice::from_raw_parts_mut(list, all.len());
+    for (dst, f) in out.iter_mut().zip(all.iter()) {
+        *dst = f.id;
+    }
+}
+
+/// Returns a newly allocated NUL-terminated LibXC codename (lowercase, without `XC_` prefix)
+/// for `number` (or null if unknown). Free the returned string with [`xc_free_name`].
+#[unsafe(no_mangle)]
+pub extern "C" fn xc_functional_get_name(number: c_int) -> *mut c_char {
+    match crate::catalog_generated::lookup_info_by_id(number) {
+        Some(info) => {
+            let trimmed = info
+                .codename
+                .strip_prefix("XC_")
+                .unwrap_or(info.codename)
+                .to_ascii_lowercase();
+            match std::ffi::CString::new(trimmed) {
+                Ok(cs) => cs.into_raw(),
+                Err(_) => ptr::null_mut(),
+            }
+        }
+        None => ptr::null_mut(),
+    }
+}
+
+/// Frees a string previously returned by [`xc_functional_get_name`].
+///
+/// # Safety
+/// `ptr` must be null or a pointer previously returned by `xc_functional_get_name`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xc_free_name(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        let _ = std::ffi::CString::from_raw(ptr);
+    }
+}
+
+/// Returns the number of external parameters for the functional described by `info`.
+///
+/// # Safety
+/// `info` must point to a valid `XcFuncInfoType`.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_info_get_n_ext_params(info: *const XcFuncInfoType) -> c_int {
     if info.is_null() {
         return 0;

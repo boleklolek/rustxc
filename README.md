@@ -16,10 +16,11 @@ Incluye funcionales 1D, 2D y 3D; intercambio, correlación, XC y cinéticos; hí
 ## Características principales
 
 - **100% Pure Rust**: solo `libm` como dependencia obligatoria (`rayon` y `serde` opcionales).
-- **Autodiferenciación vectorizada (`DualVec<N>`)** en [src/autodiff.rs](src/autodiff.rs): calcula $\epsilon_{\text{xc}}$ y todas las derivadas analíticas ($v_\rho, v_\sigma, v_{\nabla^2\rho}, v_\tau$) en una sola pasada sin derivación simbólica manual.
-- **Evaluación sin asignaciones en heap**: chunking residente en caché L1 (256 puntos en stack) en evaluadores compuestos ([src/mixed.rs](src/mixed.rs)), correlaciones GGA/MGGA y límites FFI.
-- **Paralelización nativa con Rayon** ([src/parallel.rs](src/parallel.rs)): **~50 Mpoints/s** en `XC_GGA_X_PBE` (`cargo run --release --example basic`).
-- **Interfaz C ABI compatible con LibXC** ([src/ffi.rs](src/ffi.rs)): `xc_func_alloc/init/end/free`, `xc_{lda,gga,mgga}_{exc,exc_vxc}`, `xc_functional_get_number`, `xc_family_from_id`, `xc_hyb_{exx,cam}_coef`, `xc_nlc_coef`, `xc_num_aux_funcs`, `xc_aux_func_{ids,weights}`, `xc_version`, protegidos con `catch_unwind`.
+- **Autodiferenciación vectorizada (`DualVec<N>` y `Dual2<N>`)** en [src/autodiff/](src/autodiff/): calcula $\epsilon_{\text{xc}}$, todas las 1.ª derivadas analíticas ($v_\rho, v_\sigma, v_{\nabla^2\rho}, v_\tau$) y 2.ª derivadas analíticas (`fxc`) en una sola pasada.
+- **Derivadas de 2.º (`fxc`) y 3.er orden (`kxc`) universales** ([src/fxc.rs](src/fxc.rs), [src/kxc.rs](src/kxc.rs)): todos los 712 funcionales soportan `eval_fxc` y `eval_kxc` (con `Dual2<N>` analítico en `PW92`, `VWN`, `PBE`, `B88`, `LYP` y `B3LYP`/`PBEH`), incluyendo `par_eval_*_fxc` con Rayon.
+- **Evaluación sin asignaciones en heap**: chunking residente en caché L1 en evaluadores compuestos ([src/mixed.rs](src/mixed.rs)), correlaciones GGA/MGGA y límites FFI.
+- **Interfaz C ABI compatible con LibXC 7.1.2** ([src/ffi/](src/ffi/), [include/xc.h](include/xc.h)): `xc_func_alloc/init/end/free`, `xc_{lda,gga,mgga}_{exc,vxc,exc_vxc,fxc,kxc}`, umbrales (`dens/zeta/sigma/tau`, `fhc_enforcement`), `ext_params` (494 funcionales), descubrimiento del catálogo (`xc_number_of_functionals`, `xc_available_functional_numbers`, `xc_func_info_get_*`), `xc_hyb_{exx,cam}_coef`, `xc_nlc_coef`, protegidos con `catch_unwind`.
+- **Wrapper Python compatible con `pylibxc`** ([python/rustxc/](python/rustxc/)): reemplazo directo (`RustXCFunctional` / alias `LibXCFunctional`) respaldado por `ctypes` + `librustxc.so`.
 
 ## Uso rápido
 
@@ -56,6 +57,25 @@ fn main() {
         Some(&mut vtau),
     );
 }
+```
+
+## Uso en Python (drop-in `pylibxc`)
+
+```bash
+cargo build --release
+pip install ./python
+```
+
+```python
+import numpy as np
+from rustxc import LibXCFunctional  # alias de RustXCFunctional
+
+func = LibXCFunctional("HYB_GGA_XC_B3LYP", spin="polarized")
+out = func.compute(
+    {"rho": np.array([[0.35, 0.20]]), "sigma": np.array([[0.25, 0.05, 0.15]])},
+    do_exc=True, do_vxc=True, do_fxc=True, do_kxc=True,
+)
+print(out["zk"], out["v2rho2"], out["v3rho3"])
 ```
 
 ## Pruebas y ejemplo
