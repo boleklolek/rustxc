@@ -4,11 +4,10 @@
 //! Reference:
 //! - K. Trepte and J. Voss, J. Comput. Chem. 43, 1104 (2022)
 
-use std::f64::consts::PI;
-
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::{CX_SLATER, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD};
+use crate::constants::{K_FACTOR_C, X2S_SPIN_SQ};
+use crate::mgga::common::{eval_mgga_x_from_fx_xs2_ts, legendre_array};
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -74,56 +73,31 @@ impl VcmlExchange {
     }
 
     #[inline(always)]
-    fn legendre8(x: Dual) -> [Dual; 8] {
-        let mut p = [Dual::constant(0.0); 8];
-        p[0] = Dual::constant(1.0);
-        p[1] = x;
-        for m in 2..8 {
-            let mf = m as f64;
-            p[m] = (x * p[m - 1] * (2.0 * mf - 1.0) - p[m - 2] * (mf - 1.0)) / mf;
-        }
-        p
-    }
+    fn fx_dv<const N: usize>(&self, xs2: DualVec<N>, ts: DualVec<N>) -> DualVec<N> {
+        let p = xs2 * X2S_SPIN_SQ;
+        let a = (ts - xs2 * 0.125) / K_FACTOR_C;
 
-    #[inline(always)]
-    fn eval_channel_energy_dual(&self, rho: Dual, sigma: Dual, tau: Dual) -> Dual {
-        if rho.val <= MIN_DENSITY {
-            return Dual::constant(0.0);
-        }
-        let eps_x0 = Dual::constant(-CX_SLATER * 2.0_f64.powf(ONE_THIRD)) * rho.cbrt();
-        let kf = (rho * (6.0 * PI * PI)).cbrt();
-        let p = if sigma.val > MIN_GRADIENT {
-            sigma / (kf * rho * 2.0).powi(2)
-        } else {
-            Dual::constant(0.0)
-        };
-        let tau_w = sigma / (rho * 8.0);
-        let cf = 0.3 * (3.0 * PI * PI).powf(2.0 / 3.0);
-        let tau_unif = (rho * 2.0).powf(5.0 / 3.0) * (0.5 * cf);
-        let a = (tau - tau_w) / tau_unif;
-
-        let xi = Dual::constant(1.0) - Dual::constant(2.0 * MBEEF_K) / (p + MBEEF_K);
-        // xj = (1 - a^2)^3 / (1 + a^3 + 4 a^6)
+        let xi = DualVec::constant(1.0) - DualVec::constant(2.0 * MBEEF_K) / (p + MBEEF_K);
         let a2 = a * a;
         let a3 = a2 * a;
-        let xj = (Dual::constant(1.0) - a2).powi(3) / (a3 * (a3 * 4.0 + 1.0) + 1.0);
+        let xj = (DualVec::constant(1.0) - a2).powi(3) / (a3 * (a3 * 4.0 + 1.0) + 1.0);
 
-        let p_xi = Self::legendre8(xi);
-        let p_xj = Self::legendre8(xj);
+        let p_xi = legendre_array::<8, N>(xi);
+        let p_xj = legendre_array::<8, N>(xj);
 
         let coefs = match self.variant {
             VcmlVariant::Mcml => &MCML_COEFS,
             VcmlVariant::Vcml => &VCML_COEFS,
         };
-        let mut fx = Dual::constant(0.0);
-        for i in 0..8 {
-            let mut row = Dual::constant(0.0);
-            for j in 0..8 {
-                row = row + p_xi[j] * coefs[i][j];
+        let mut fx = DualVec::constant(0.0);
+        for (i, coef_row) in coefs.iter().enumerate() {
+            let mut row = DualVec::constant(0.0);
+            for (j, &c) in coef_row.iter().enumerate() {
+                row += p_xi[j] * c;
             }
-            fx = fx + row * p_xj[i];
+            fx += row * p_xj[i];
         }
-        rho * eps_x0 * fx
+        fx
     }
 }
 
@@ -163,80 +137,26 @@ impl MggaFunctional for VcmlExchange {
         sigma: &[f64],
         _lapl: Option<&[f64]>,
         tau: &[f64],
-        mut zk: Option<&mut [f64]>,
-        mut vrho: Option<&mut [f64]>,
-        mut vsigma: Option<&mut [f64]>,
-        mut vlapl: Option<&mut [f64]>,
-        mut vtau: Option<&mut [f64]>,
+        zk: Option<&mut [f64]>,
+        vrho: Option<&mut [f64]>,
+        vsigma: Option<&mut [f64]>,
+        vlapl: Option<&mut [f64]>,
+        vtau: Option<&mut [f64]>,
     ) {
-        let nch = self.spin.channels();
-        for i in 0..np {
-            if let Some(vl) = vlapl.as_deref_mut() {
-                for s in 0..nch {
-                    vl[nch * i + s] = 0.0;
-                }
-            }
-            match self.spin {
-                Spin::Unpolarized => {
-                    let r = rho[i];
-                    let t = tau[i];
-                    if r <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(vr) = vrho.as_deref_mut() { vr[i] = 0.0; }
-                        if let Some(vs) = vsigma.as_deref_mut() { vs[i] = 0.0; }
-                        if let Some(vt) = vtau.as_deref_mut() { vt[i] = 0.0; }
-                        continue;
-                    }
-                    let s = sigma[i].min(8.0 * r * t);
-                    let (rs, ss, ts) = (0.5 * r, 0.25 * s, 0.5 * t);
-                    if let Some(z) = zk.as_deref_mut() {
-                        z[i] = 2.0 * self.eval_channel_energy_dual(Dual::constant(rs), Dual::constant(ss), Dual::constant(ts)).val / r;
-                    }
-                    if let Some(vr) = vrho.as_deref_mut() {
-                        vr[i] = self.eval_channel_energy_dual(Dual::var(rs), Dual::constant(ss), Dual::constant(ts)).der;
-                    }
-                    if let Some(vs) = vsigma.as_deref_mut() {
-                        vs[i] = 0.5 * self.eval_channel_energy_dual(Dual::constant(rs), Dual::var(ss), Dual::constant(ts)).der;
-                    }
-                    if let Some(vt) = vtau.as_deref_mut() {
-                        vt[i] = self.eval_channel_energy_dual(Dual::constant(rs), Dual::constant(ss), Dual::var(ts)).der;
-                    }
-                }
-                Spin::Polarized => {
-                    let ra = rho[2 * i];
-                    let rb = rho[2 * i + 1];
-                    let ta = tau[2 * i];
-                    let tb = tau[2 * i + 1];
-                    let rtot = ra + rb;
-                    if rtot <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(vr) = vrho.as_deref_mut() { vr[2 * i] = 0.0; vr[2 * i + 1] = 0.0; }
-                        if let Some(vs) = vsigma.as_deref_mut() { vs[3 * i..3 * i + 3].fill(0.0); }
-                        if let Some(vt) = vtau.as_deref_mut() { vt[2 * i] = 0.0; vt[2 * i + 1] = 0.0; }
-                        continue;
-                    }
-                    let saa = sigma[3 * i].min(8.0 * ra * ta);
-                    let sbb = sigma[3 * i + 2].min(8.0 * rb * tb);
-                    if let Some(z) = zk.as_deref_mut() {
-                        let ea = self.eval_channel_energy_dual(Dual::constant(ra), Dual::constant(saa), Dual::constant(ta)).val;
-                        let eb = self.eval_channel_energy_dual(Dual::constant(rb), Dual::constant(sbb), Dual::constant(tb)).val;
-                        z[i] = (ea + eb) / rtot;
-                    }
-                    if let Some(vr) = vrho.as_deref_mut() {
-                        vr[2 * i] = self.eval_channel_energy_dual(Dual::var(ra), Dual::constant(saa), Dual::constant(ta)).der;
-                        vr[2 * i + 1] = self.eval_channel_energy_dual(Dual::var(rb), Dual::constant(sbb), Dual::constant(tb)).der;
-                    }
-                    if let Some(vs) = vsigma.as_deref_mut() {
-                        vs[3 * i] = self.eval_channel_energy_dual(Dual::constant(ra), Dual::var(saa), Dual::constant(ta)).der;
-                        vs[3 * i + 1] = 0.0;
-                        vs[3 * i + 2] = self.eval_channel_energy_dual(Dual::constant(rb), Dual::var(sbb), Dual::constant(tb)).der;
-                    }
-                    if let Some(vt) = vtau.as_deref_mut() {
-                        vt[2 * i] = self.eval_channel_energy_dual(Dual::constant(ra), Dual::constant(saa), Dual::var(ta)).der;
-                        vt[2 * i + 1] = self.eval_channel_energy_dual(Dual::constant(rb), Dual::constant(sbb), Dual::var(tb)).der;
-                    }
-                }
-            }
+        if let Some(vl) = vlapl {
+            vl[..np * self.spin.channels()].fill(0.0);
         }
+        eval_mgga_x_from_fx_xs2_ts(
+            self.spin,
+            np,
+            rho,
+            sigma,
+            tau,
+            zk,
+            vrho,
+            vsigma,
+            vtau,
+            |xs2, ts| self.fx_dv(xs2, ts),
+        );
     }
 }

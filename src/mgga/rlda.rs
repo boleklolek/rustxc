@@ -7,7 +7,7 @@
 
 use std::f64::consts::PI;
 
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::MIN_DENSITY;
 use crate::traits::{Functional, MggaFunctional};
@@ -37,13 +37,16 @@ impl RldaExchange {
 
     /// Channel energy density: - (5/4) * 3 * Pi * prefactor * rho^3 / (2 * tau - lapl / 4)
     #[inline(always)]
-    fn eval_channel_energy_dual(&self, rho: Dual, lapl: Dual, tau: Dual) -> Dual {
-        if rho.val <= MIN_DENSITY {
-            return Dual::constant(0.0);
+    fn eval_channel_dv(&self, r_s: f64, l_s: f64, t_s: f64) -> DualVec<3> {
+        if r_s <= MIN_DENSITY {
+            return DualVec::constant(0.0);
         }
+        let r = DualVec::<3>::var(r_s, 0);
+        let l = DualVec::<3>::var(l_s, 1);
+        let t = DualVec::<3>::var(t_s, 2);
         let a1 = 1.25 * 3.0 * PI * self.prefactor;
-        let denom = tau * 2.0 - lapl * 0.25;
-        -(rho.powi(3) * a1) / denom
+        let denom = t * 2.0 - l * 0.25;
+        -(r.powi(3) * a1) / denom
     }
 }
 
@@ -85,69 +88,68 @@ impl MggaFunctional for RldaExchange {
         tau: &[f64],
         mut zk: Option<&mut [f64]>,
         mut vrho: Option<&mut [f64]>,
-        mut vsigma: Option<&mut [f64]>,
+        vsigma: Option<&mut [f64]>,
         mut vlapl: Option<&mut [f64]>,
         mut vtau: Option<&mut [f64]>,
     ) {
-        let s_ch = self.spin.sigma_channels();
-        for i in 0..np {
-            if let Some(vs) = vsigma.as_deref_mut() {
-                vs[s_ch * i..s_ch * (i + 1)].fill(0.0);
-            }
-            match self.spin {
-                Spin::Unpolarized => {
+        if let Some(vs) = vsigma {
+            vs[..np * self.spin.sigma_channels()].fill(0.0);
+        }
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
                     let r = rho[i];
-                    let l = lapl.map_or(0.0, |v| v[i]);
-                    let t = tau[i];
                     if r <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(vr) = vrho.as_deref_mut() { vr[i] = 0.0; }
-                        if let Some(vl) = vlapl.as_deref_mut() { vl[i] = 0.0; }
-                        if let Some(vt) = vtau.as_deref_mut() { vt[i] = 0.0; }
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut vr) = vrho { vr[i] = 0.0; }
+                        if let Some(ref mut vl) = vlapl { vl[i] = 0.0; }
+                        if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
                         continue;
                     }
-                    let (rs, ls, ts) = (0.5 * r, 0.5 * l, 0.5 * t);
-                    if let Some(z) = zk.as_deref_mut() {
-                        z[i] = 2.0 * self.eval_channel_energy_dual(Dual::constant(rs), Dual::constant(ls), Dual::constant(ts)).val / r;
-                    }
-                    if let Some(vr) = vrho.as_deref_mut() {
-                        vr[i] = self.eval_channel_energy_dual(Dual::var(rs), Dual::constant(ls), Dual::constant(ts)).der;
-                    }
-                    if let Some(vl) = vlapl.as_deref_mut() {
-                        vl[i] = self.eval_channel_energy_dual(Dual::constant(rs), Dual::var(ls), Dual::constant(ts)).der;
-                    }
-                    if let Some(vt) = vtau.as_deref_mut() {
-                        vt[i] = self.eval_channel_energy_dual(Dual::constant(rs), Dual::constant(ls), Dual::var(ts)).der;
-                    }
+                    let l = lapl.map_or(0.0, |v| v[i]);
+                    let e_s = self.eval_channel_dv(0.5 * r, 0.5 * l, 0.5 * tau[i]);
+                    if let Some(ref mut z) = zk { z[i] = 2.0 * e_s.val / r; }
+                    if let Some(ref mut vr) = vrho { vr[i] = e_s.der[0]; }
+                    if let Some(ref mut vl) = vlapl { vl[i] = e_s.der[1]; }
+                    if let Some(ref mut vt) = vtau { vt[i] = e_s.der[2]; }
                 }
-                Spin::Polarized => {
-                    let (ra, rb) = (rho[2 * i], rho[2 * i + 1]);
-                    let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * i], v[2 * i + 1]));
-                    let (ta, tb) = (tau[2 * i], tau[2 * i + 1]);
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
                     let rtot = ra + rb;
                     if rtot <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(vr) = vrho.as_deref_mut() { vr[2 * i] = 0.0; vr[2 * i + 1] = 0.0; }
-                        if let Some(vl) = vlapl.as_deref_mut() { vl[2 * i] = 0.0; vl[2 * i + 1] = 0.0; }
-                        if let Some(vt) = vtau.as_deref_mut() { vt[2 * i] = 0.0; vt[2 * i + 1] = 0.0; }
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut vr) = vrho {
+                            vr[2 * i] = 0.0;
+                            vr[2 * i + 1] = 0.0;
+                        }
+                        if let Some(ref mut vl) = vlapl {
+                            vl[2 * i] = 0.0;
+                            vl[2 * i + 1] = 0.0;
+                        }
+                        if let Some(ref mut vt) = vtau {
+                            vt[2 * i] = 0.0;
+                            vt[2 * i + 1] = 0.0;
+                        }
                         continue;
                     }
-                    if let Some(z) = zk.as_deref_mut() {
-                        let ea = self.eval_channel_energy_dual(Dual::constant(ra), Dual::constant(la), Dual::constant(ta)).val;
-                        let eb = self.eval_channel_energy_dual(Dual::constant(rb), Dual::constant(lb), Dual::constant(tb)).val;
-                        z[i] = (ea + eb) / rtot;
+                    let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * i], v[2 * i + 1]));
+                    let ea = self.eval_channel_dv(ra, la, tau[2 * i]);
+                    let eb = self.eval_channel_dv(rb, lb, tau[2 * i + 1]);
+                    if let Some(ref mut z) = zk { z[i] = (ea.val + eb.val) / rtot; }
+                    if let Some(ref mut vr) = vrho {
+                        vr[2 * i] = ea.der[0];
+                        vr[2 * i + 1] = eb.der[0];
                     }
-                    if let Some(vr) = vrho.as_deref_mut() {
-                        vr[2 * i] = self.eval_channel_energy_dual(Dual::var(ra), Dual::constant(la), Dual::constant(ta)).der;
-                        vr[2 * i + 1] = self.eval_channel_energy_dual(Dual::var(rb), Dual::constant(lb), Dual::constant(tb)).der;
+                    if let Some(ref mut vl) = vlapl {
+                        vl[2 * i] = ea.der[1];
+                        vl[2 * i + 1] = eb.der[1];
                     }
-                    if let Some(vl) = vlapl.as_deref_mut() {
-                        vl[2 * i] = self.eval_channel_energy_dual(Dual::constant(ra), Dual::var(la), Dual::constant(ta)).der;
-                        vl[2 * i + 1] = self.eval_channel_energy_dual(Dual::constant(rb), Dual::var(lb), Dual::constant(tb)).der;
-                    }
-                    if let Some(vt) = vtau.as_deref_mut() {
-                        vt[2 * i] = self.eval_channel_energy_dual(Dual::constant(ra), Dual::constant(la), Dual::var(ta)).der;
-                        vt[2 * i + 1] = self.eval_channel_energy_dual(Dual::constant(rb), Dual::constant(lb), Dual::var(tb)).der;
+                    if let Some(ref mut vt) = vtau {
+                        vt[2 * i] = ea.der[2];
+                        vt[2 * i + 1] = eb.der[2];
                     }
                 }
             }

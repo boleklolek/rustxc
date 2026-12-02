@@ -4,9 +4,10 @@
 //! - R. Colle and O. Salvetti, Theor. Chim. Acta 37, 329 (1975)
 //! - C. Lee, W. Yang, and R. G. Parr, Phys. Rev. B 37, 785 (1988)
 
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::MIN_DENSITY;
+use crate::mgga::common::{enforce_fhc_pol, enforce_fhc_unpol};
 use crate::traits::{Functional, MggaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -27,36 +28,28 @@ impl CsCorrelation {
 
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
-    fn eval_pol_dual(
-        ra: Dual,
-        rb: Dual,
-        saa: Dual,
-        sab: Dual,
-        sbb: Dual,
-        la: Dual,
-        lb: Dual,
-        ta: Dual,
-        tb: Dual,
-    ) -> Dual {
+    fn eval_energy_dv<const N: usize>(
+        ra: DualVec<N>,
+        rb: DualVec<N>,
+        stot: DualVec<N>,
+        la: DualVec<N>,
+        lb: DualVec<N>,
+        ta: DualVec<N>,
+        tb: DualVec<N>,
+    ) -> DualVec<N> {
         let rtot = ra + rb;
-        if rtot.val <= MIN_DENSITY {
-            return Dual::constant(0.0);
-        }
         let rr = rtot.powf(-1.0 / 3.0);
         let omz2 = (ra * rb * 4.0) / (rtot * rtot);
-        let stot = saa + sab * 2.0 + sbb;
         let ltot = la + lb;
         let r83 = rtot.powf(8.0 / 3.0);
         let r53 = rtot.powf(5.0 / 3.0);
 
-        // cs_thf(z, u0, t0) = ((1+z)/2)^(8/3) * (t0 - u0/8) = (ra/rtot) * (ta - la/8) / rtot^(5/3)
         let thf_a = (ra / rtot) * (ta - la * 0.125) / r53;
         let thf_b = (rb / rtot) * (tb - lb * 0.125) / r53;
-        // t_vw = (xt^2 - u_total) / 8 = (stot/r83 - ltot/r53) / 8
         let t_vw = (stot / r83 - ltot / r53) * 0.125;
 
         let inner = (thf_a + thf_b - t_vw) * (-rr * CS_C).exp() * (2.0 * CS_B) + 1.0;
-        omz2 * CS_A / (rr * CS_D + 1.0) * inner
+        rtot * (omz2 * CS_A / (rr * CS_D + 1.0) * inner)
     }
 }
 
@@ -98,80 +91,106 @@ impl MggaFunctional for CsCorrelation {
         mut vlapl: Option<&mut [f64]>,
         mut vtau: Option<&mut [f64]>,
     ) {
-        let need_v = vrho.is_some() || vsigma.is_some() || vlapl.is_some() || vtau.is_some();
-        for i in 0..np {
-            match self.spin {
-                Spin::Unpolarized => {
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
                     let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut vr) = vrho { vr[i] = 0.0; }
+                        if let Some(ref mut vs) = vsigma { vs[i] = 0.0; }
+                        if let Some(ref mut vl) = vlapl { vl[i] = 0.0; }
+                        if let Some(ref mut vt) = vtau { vt[i] = 0.0; }
+                        continue;
+                    }
                     let t = tau[i];
                     let l = lapl.map_or(0.0, |v| v[i]);
-                    if r <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(vr) = vrho.as_deref_mut() { vr[i] = 0.0; }
-                        if let Some(vs) = vsigma.as_deref_mut() { vs[i] = 0.0; }
-                        if let Some(vl) = vlapl.as_deref_mut() { vl[i] = 0.0; }
-                        if let Some(vt) = vtau.as_deref_mut() { vt[i] = 0.0; }
-                        continue;
-                    }
-                    let s = sigma[i].min(8.0 * r * t);
-                    let ev = |dr: f64, ds: f64, dl: f64, dt: f64| {
-                        let rs = Dual::new(0.5 * r, 0.5 * dr);
-                        let ss = Dual::new(0.25 * s, 0.25 * ds);
-                        let ls = Dual::new(0.5 * l, 0.5 * dl);
-                        let ts = Dual::new(0.5 * t, 0.5 * dt);
-                        Self::eval_pol_dual(rs, rs, ss, ss, ss, ls, ls, ts, ts)
-                    };
-                    let e0 = ev(0.0, 0.0, 0.0, 0.0).val;
-                    if let Some(z) = zk.as_deref_mut() { z[i] = e0; }
-                    if need_v {
-                        if let Some(vr) = vrho.as_deref_mut() { vr[i] = e0 + r * ev(1.0, 0.0, 0.0, 0.0).der; }
-                        if let Some(vs) = vsigma.as_deref_mut() { vs[i] = r * ev(0.0, 1.0, 0.0, 0.0).der; }
-                        if let Some(vl) = vlapl.as_deref_mut() { vl[i] = r * ev(0.0, 0.0, 1.0, 0.0).der; }
-                        if let Some(vt) = vtau.as_deref_mut() { vt[i] = r * ev(0.0, 0.0, 0.0, 1.0).der; }
-                    }
+                    let s = enforce_fhc_unpol(r, sigma[i], t);
+
+                    let rv = DualVec::<4>::var(r, 0);
+                    let sv = DualVec::<4>::var(s, 1);
+                    let lv = DualVec::<4>::var(l, 2);
+                    let tv = DualVec::<4>::var(t, 3);
+
+                    let rs = rv * 0.5;
+                    let ls = lv * 0.5;
+                    let ts = tv * 0.5;
+                    let e = Self::eval_energy_dv(rs, rs, sv, ls, ls, ts, ts);
+
+                    if let Some(ref mut z) = zk { z[i] = e.val / r; }
+                    if let Some(ref mut vr) = vrho { vr[i] = e.der[0]; }
+                    if let Some(ref mut vs) = vsigma { vs[i] = e.der[1]; }
+                    if let Some(ref mut vl) = vlapl { vl[i] = e.der[2]; }
+                    if let Some(ref mut vt) = vtau { vt[i] = e.der[3]; }
                 }
-                Spin::Polarized => {
-                    let (ra, rb) = (rho[2 * i], rho[2 * i + 1]);
-                    let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * i], v[2 * i + 1]));
-                    let (ta, tb) = (tau[2 * i], tau[2 * i + 1]);
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
                     let rtot = ra + rb;
                     if rtot <= MIN_DENSITY {
-                        if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
-                        if let Some(vr) = vrho.as_deref_mut() { vr[2 * i] = 0.0; vr[2 * i + 1] = 0.0; }
-                        if let Some(vs) = vsigma.as_deref_mut() { vs[3 * i..3 * i + 3].fill(0.0); }
-                        if let Some(vl) = vlapl.as_deref_mut() { vl[2 * i] = 0.0; vl[2 * i + 1] = 0.0; }
-                        if let Some(vt) = vtau.as_deref_mut() { vt[2 * i] = 0.0; vt[2 * i + 1] = 0.0; }
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut vr) = vrho {
+                            vr[2 * i] = 0.0;
+                            vr[2 * i + 1] = 0.0;
+                        }
+                        if let Some(ref mut vs) = vsigma {
+                            vs[3 * i] = 0.0;
+                            vs[3 * i + 1] = 0.0;
+                            vs[3 * i + 2] = 0.0;
+                        }
+                        if let Some(ref mut vl) = vlapl {
+                            vl[2 * i] = 0.0;
+                            vl[2 * i + 1] = 0.0;
+                        }
+                        if let Some(ref mut vt) = vtau {
+                            vt[2 * i] = 0.0;
+                            vt[2 * i + 1] = 0.0;
+                        }
                         continue;
                     }
-                    let saa = sigma[3 * i].min(8.0 * ra * ta);
-                    let sbb = sigma[3 * i + 2].min(8.0 * rb * tb);
-                    let s_ave = 0.5 * (saa + sbb);
-                    let sab = sigma[3 * i + 1].clamp(-s_ave, s_ave);
-                    let base = [ra, rb, saa, sab, sbb, la, lb, ta, tb];
-                    let ev = |k: Option<usize>| {
-                        let d = |j: usize| Dual::new(base[j], if Some(j) == k { 1.0 } else { 0.0 });
-                        Self::eval_pol_dual(d(0), d(1), d(2), d(3), d(4), d(5), d(6), d(7), d(8))
-                    };
-                    let e0 = ev(None).val;
-                    if let Some(z) = zk.as_deref_mut() { z[i] = e0; }
-                    if need_v {
-                        if let Some(vr) = vrho.as_deref_mut() {
-                            vr[2 * i] = e0 + rtot * ev(Some(0)).der;
-                            vr[2 * i + 1] = e0 + rtot * ev(Some(1)).der;
-                        }
-                        if let Some(vs) = vsigma.as_deref_mut() {
-                            vs[3 * i] = rtot * ev(Some(2)).der;
-                            vs[3 * i + 1] = rtot * ev(Some(3)).der;
-                            vs[3 * i + 2] = rtot * ev(Some(4)).der;
-                        }
-                        if let Some(vl) = vlapl.as_deref_mut() {
-                            vl[2 * i] = rtot * ev(Some(5)).der;
-                            vl[2 * i + 1] = rtot * ev(Some(6)).der;
-                        }
-                        if let Some(vt) = vtau.as_deref_mut() {
-                            vt[2 * i] = rtot * ev(Some(7)).der;
-                            vt[2 * i + 1] = rtot * ev(Some(8)).der;
-                        }
+                    let (la, lb) = lapl.map_or((0.0, 0.0), |v| (v[2 * i], v[2 * i + 1]));
+                    let (ta, tb) = (tau[2 * i], tau[2 * i + 1]);
+                    let (saa, sab, sbb) = enforce_fhc_pol(
+                        ra,
+                        rb,
+                        sigma[3 * i],
+                        sigma[3 * i + 1],
+                        sigma[3 * i + 2],
+                        ta,
+                        tb,
+                    );
+                    let stot = saa + 2.0 * sab + sbb;
+
+                    let e = Self::eval_energy_dv(
+                        DualVec::<7>::var(ra, 0),
+                        DualVec::<7>::var(rb, 1),
+                        DualVec::<7>::var(stot, 2),
+                        DualVec::<7>::var(la, 3),
+                        DualVec::<7>::var(lb, 4),
+                        DualVec::<7>::var(ta, 5),
+                        DualVec::<7>::var(tb, 6),
+                    );
+
+                    if let Some(ref mut z) = zk { z[i] = e.val / rtot; }
+                    if let Some(ref mut vr) = vrho {
+                        vr[2 * i] = e.der[0];
+                        vr[2 * i + 1] = e.der[1];
+                    }
+                    if let Some(ref mut vs) = vsigma {
+                        let d_s = e.der[2];
+                        vs[3 * i] = d_s;
+                        vs[3 * i + 1] = 2.0 * d_s;
+                        vs[3 * i + 2] = d_s;
+                    }
+                    if let Some(ref mut vl) = vlapl {
+                        vl[2 * i] = e.der[3];
+                        vl[2 * i + 1] = e.der[4];
+                    }
+                    if let Some(ref mut vt) = vtau {
+                        vt[2 * i] = e.der[5];
+                        vt[2 * i + 1] = e.der[6];
                     }
                 }
             }
