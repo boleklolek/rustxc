@@ -7,11 +7,12 @@
 
 use std::f64::consts::PI;
 
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{MIN_DENSITY, MIN_GRADIENT};
-use crate::lda::Pw92Correlation;
-use crate::traits::{Functional, GgaFunctional, LdaFunctional};
+use crate::lda::pw92::PARAMS_PW_MOD;
+use crate::mgga::common::{g_pw92_dv, mphi_dv, pw92_mod_dv, rs_3d_dv};
+use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,58 +25,58 @@ pub enum PbelocVariant {
 pub struct PbelocCorrelation {
     spin: Spin,
     variant: PbelocVariant,
-    pw92: Pw92Correlation,
 }
 
 impl PbelocCorrelation {
     pub fn new_pbeloc(spin: Spin) -> Self {
-        Self {
-            spin,
-            variant: PbelocVariant::Pbeloc,
-            pw92: Pw92Correlation::new_mod(spin),
-        }
+        Self { spin, variant: PbelocVariant::Pbeloc }
     }
 
     pub fn new_zvpbeloc(spin: Spin) -> Self {
-        Self {
-            spin,
-            variant: PbelocVariant::Zvpbeloc,
-            pw92: Pw92Correlation::new_mod(spin),
-        }
+        Self { spin, variant: PbelocVariant::Zvpbeloc }
     }
 
     #[inline(always)]
-    fn eval_point_dual(&self, rtot: Dual, zeta: Dual, stot: Dual, ec_lda: Dual) -> Dual {
-        if rtot.val <= MIN_DENSITY {
-            return Dual::constant(0.0);
-        }
-        let rs = (Dual::constant(3.0 / (4.0 * PI)) / rtot).cbrt();
-        let phi = if zeta.val == 0.0 && zeta.der == 0.0 {
-            Dual::constant(1.0)
+    fn eval_eps_dv<const N: usize>(
+        &self,
+        rtot: DualVec<N>,
+        zeta: DualVec<N>,
+        stot: DualVec<N>,
+        unpol: bool,
+    ) -> DualVec<N> {
+        let rs = rs_3d_dv(rtot);
+        let ec_lda = if unpol {
+            g_pw92_dv(rs, &PARAMS_PW_MOD.para)
         } else {
-            ((zeta + 1.0).powf(2.0 / 3.0) + (Dual::constant(1.0) - zeta).powf(2.0 / 3.0)) * 0.5
+            pw92_mod_dv(rs, zeta)
+        };
+        if stot.val <= MIN_GRADIENT {
+            return ec_lda;
+        }
+
+        let phi = if unpol {
+            DualVec::constant(1.0)
+        } else {
+            mphi_dv(zeta)
         };
         let phi3 = phi * phi * phi;
         let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
 
-        let f_pbeloc = if stot.val <= MIN_GRADIENT {
-            ec_lda
-        } else {
-            let kf = (rtot * (3.0 * PI * PI)).cbrt();
-            let ks = (kf * (4.0 / PI)).sqrt();
-            let t2 = stot / (phi * ks * rtot * 2.0).powi(2);
+        let kf = (rtot * (3.0 * PI * PI)).cbrt();
+        let ks2 = kf * (4.0 / PI);
+        let denom = phi * rtot * 2.0;
+        let t2 = stot / (denom * denom * ks2);
 
-            let beta = Dual::constant(0.0375) + t2 * (-(rs * rs)).expm1() * (-0.08);
-            let a = beta / ((-ec_lda / (phi3 * gamma)).expm1() * gamma);
-            let f1 = t2 + a * t2 * t2;
-            let f2 = beta * f1 / ((a * f1 + 1.0) * gamma);
-            ec_lda + phi3 * gamma * f2.ln_1p()
-        };
+        let beta = DualVec::constant(0.0375) + t2 * (-(rs * rs)).expm1() * (-0.08);
+        let a = beta / ((-ec_lda / (phi3 * gamma)).expm1() * gamma);
+        let f1 = t2 + a * t2 * t2;
+        let f2 = beta * f1 / ((a * f1 + 1.0) * gamma);
+        let f_pbeloc = ec_lda + phi3 * gamma * f2.ln_1p();
 
         match self.variant {
             PbelocVariant::Pbeloc => f_pbeloc,
             PbelocVariant::Zvpbeloc => {
-                if stot.val <= MIN_GRADIENT || (zeta.val == 0.0 && zeta.der == 0.0) {
+                if unpol {
                     return f_pbeloc;
                 }
                 let kv = rtot.powf(1.0 / 9.0) * (2.0 * (3.0 / (4.0 * PI.powi(4))).powf(1.0 / 18.0));
@@ -117,83 +118,65 @@ impl GgaFunctional for PbelocCorrelation {
         mut vrho: Option<&mut [f64]>,
         mut vsigma: Option<&mut [f64]>,
     ) {
-        const CHUNK: usize = 256;
-        let nch = self.spin.channels();
-        let mut ec_lda = [0.0; CHUNK];
-        let mut vlda = [0.0; 2 * CHUNK];
-
-        let mut offset = 0;
-        while offset < np {
-            let len = (np - offset).min(CHUNK);
-            let r_chunk = &rho[offset * nch..(offset + len) * nch];
-            self.pw92.eval_exc_vxc(
-                len,
-                r_chunk,
-                Some(&mut ec_lda[..len]),
-                Some(&mut vlda[..len * nch]),
-            );
-
-            match self.spin {
-                Spin::Unpolarized => {
-                    for i in 0..len {
-                        let gi = offset + i;
-                        let r = rho[gi];
-                        let s = sigma[gi];
-                        if r <= MIN_DENSITY {
-                            if let Some(z) = zk.as_deref_mut() { z[gi] = 0.0; }
-                            if let Some(vr) = vrho.as_deref_mut() { vr[gi] = 0.0; }
-                            if let Some(vs) = vsigma.as_deref_mut() { vs[gi] = 0.0; }
-                            continue;
-                        }
-                        let elda = ec_lda[i];
-                        let eps = self.eval_point_dual(Dual::constant(r), Dual::constant(0.0), Dual::constant(s), Dual::constant(elda)).val;
-                        if let Some(z) = zk.as_deref_mut() { z[gi] = eps; }
-                        if let Some(vr) = vrho.as_deref_mut() {
-                            let d_elda = (vlda[i] - elda) / r;
-                            let de = self.eval_point_dual(Dual::var(r), Dual::constant(0.0), Dual::constant(s), Dual::new(elda, d_elda)).der;
-                            vr[gi] = eps + r * de;
-                        }
-                        if let Some(vs) = vsigma.as_deref_mut() {
-                            let de = self.eval_point_dual(Dual::constant(r), Dual::constant(0.0), Dual::var(s), Dual::constant(elda)).der;
-                            vs[gi] = r * de;
-                        }
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut vr) = vrho { vr[i] = 0.0; }
+                        if let Some(ref mut vs) = vsigma { vs[i] = 0.0; }
+                        continue;
                     }
+                    let rv = DualVec::<2>::var(r, 0);
+                    let sv = DualVec::<2>::var(sigma[i].max(0.0), 1);
+                    let eps = self.eval_eps_dv(rv, DualVec::constant(0.0), sv, true);
+                    let e = rv * eps;
+                    if let Some(ref mut z) = zk { z[i] = eps.val; }
+                    if let Some(ref mut vr) = vrho { vr[i] = e.der[0]; }
+                    if let Some(ref mut vs) = vsigma { vs[i] = e.der[1]; }
                 }
-                Spin::Polarized => {
-                    for i in 0..len {
-                        let gi = offset + i;
-                        let ra = rho[2 * gi];
-                        let rb = rho[2 * gi + 1];
-                        let rtot = ra + rb;
-                        if rtot <= MIN_DENSITY {
-                            if let Some(z) = zk.as_deref_mut() { z[gi] = 0.0; }
-                            if let Some(vr) = vrho.as_deref_mut() { vr[2 * gi] = 0.0; vr[2 * gi + 1] = 0.0; }
-                            if let Some(vs) = vsigma.as_deref_mut() { vs[3 * gi..3 * gi + 3].fill(0.0); }
-                            continue;
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i].max(0.0);
+                    let rb = rho[2 * i + 1].max(0.0);
+                    let rtot = ra + rb;
+                    if rtot <= MIN_DENSITY {
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut vr) = vrho {
+                            vr[2 * i] = 0.0;
+                            vr[2 * i + 1] = 0.0;
                         }
-                        let stot = sigma[3 * gi] + 2.0 * sigma[3 * gi + 1] + sigma[3 * gi + 2];
-                        let zeta = (ra - rb) / rtot;
-                        let elda = ec_lda[i];
-                        let eps = self.eval_point_dual(Dual::constant(rtot), Dual::constant(zeta), Dual::constant(stot), Dual::constant(elda)).val;
-                        if let Some(z) = zk.as_deref_mut() { z[gi] = eps; }
-                        if let Some(vr) = vrho.as_deref_mut() {
-                            let dza = (1.0 - zeta) / rtot;
-                            let dzb = (-1.0 - zeta) / rtot;
-                            let dea = self.eval_point_dual(Dual::var(rtot), Dual::new(zeta, dza), Dual::constant(stot), Dual::new(elda, (vlda[2 * i] - elda) / rtot)).der;
-                            let deb = self.eval_point_dual(Dual::var(rtot), Dual::new(zeta, dzb), Dual::constant(stot), Dual::new(elda, (vlda[2 * i + 1] - elda) / rtot)).der;
-                            vr[2 * gi] = eps + rtot * dea;
-                            vr[2 * gi + 1] = eps + rtot * deb;
+                        if let Some(ref mut vs) = vsigma {
+                            vs[3 * i] = 0.0;
+                            vs[3 * i + 1] = 0.0;
+                            vs[3 * i + 2] = 0.0;
                         }
-                        if let Some(vs) = vsigma.as_deref_mut() {
-                            let val_vs = rtot * self.eval_point_dual(Dual::constant(rtot), Dual::constant(zeta), Dual::var(stot), Dual::constant(elda)).der;
-                            vs[3 * gi] = val_vs;
-                            vs[3 * gi + 1] = 2.0 * val_vs;
-                            vs[3 * gi + 2] = val_vs;
-                        }
+                        continue;
+                    }
+                    let stot = (sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2]).max(0.0);
+                    let rav = DualVec::<3>::var(ra, 0);
+                    let rbv = DualVec::<3>::var(rb, 1);
+                    let sv = DualVec::<3>::var(stot, 2);
+                    let rv = rav + rbv;
+                    let zeta = (rav - rbv) / rv;
+                    let eps = self.eval_eps_dv(rv, zeta, sv, false);
+                    let e = rv * eps;
+
+                    if let Some(ref mut z) = zk { z[i] = eps.val; }
+                    if let Some(ref mut vr) = vrho {
+                        vr[2 * i] = e.der[0];
+                        vr[2 * i + 1] = e.der[1];
+                    }
+                    if let Some(ref mut vs) = vsigma {
+                        let d_s = e.der[2];
+                        vs[3 * i] = d_s;
+                        vs[3 * i + 1] = 2.0 * d_s;
+                        vs[3 * i + 2] = d_s;
                     }
                 }
             }
-            offset += len;
         }
     }
 }

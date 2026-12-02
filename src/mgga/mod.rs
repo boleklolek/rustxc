@@ -1,6 +1,6 @@
 //! Meta-Generalized Gradient Approximation (meta-GGA) functionals
 
-mod common;
+pub(crate) mod common;
 pub mod b88_cc_rmggac_c;
 pub mod b97m_coach_xc;
 pub mod bc95;

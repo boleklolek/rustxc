@@ -6,20 +6,16 @@
 
 use std::f64::consts::PI;
 
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::lookup_info_by_id;
 use crate::constants::{MIN_DENSITY, MIN_GRADIENT};
 use crate::lda::pw92::PARAMS_PW;
+use crate::mgga::common::{g_pw92_dv, mphi_dv, pw92_std_dv, rs_3d_dv};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
 const PW91_C_C0: f64 = 4.235e-3;
 const PW91_ALPHA: f64 = 0.09;
-
-// Nu = 16/pi * (3*pi^2)^(1/3)
-// Beta = nu * C_c0
-// c1 = beta^2 / (2 * alpha)
-// c2 = 2 * alpha / beta
 const C_XC0: f64 = 2.568e-3;
 const C_X: f64 = -0.001667;
 
@@ -27,108 +23,11 @@ const RS_A: [f64; 3] = [2.568, 23.266, 0.007389];
 const RS_B: [f64; 3] = [1.0, 8.723, 0.472];
 
 #[inline(always)]
-fn rg_c_xc(rs: f64) -> f64 {
-    (RS_A[0] + RS_A[1] * rs + RS_A[2] * rs * rs) / (1000.0 * (RS_B[0] + RS_B[1] * rs + RS_B[2] * rs * rs))
-}
-
-#[inline(always)]
-fn rg_c_xc_dual(rs: Dual) -> Dual {
-    let num = Dual::constant(RS_A[0]) + rs * RS_A[1] + (rs * rs) * RS_A[2];
-    let den = Dual::constant(1000.0) * (Dual::constant(RS_B[0]) + rs * RS_B[1] + (rs * rs) * RS_B[2]);
+fn rg_c_xc_dv<const N: usize>(rs: DualVec<N>) -> DualVec<N> {
+    let rs2 = rs * rs;
+    let num = DualVec::constant(RS_A[0]) + rs * RS_A[1] + rs2 * RS_A[2];
+    let den = (DualVec::constant(RS_B[0]) + rs * RS_B[1] + rs2 * RS_B[2]) * 1000.0;
     num / den
-}
-
-#[inline(always)]
-fn mphi(z: f64) -> f64 {
-    let opz = (1.0 + z).max(0.0);
-    let omz = (1.0 - z).max(0.0);
-    0.5 * (opz.powf(2.0 / 3.0) + omz.powf(2.0 / 3.0))
-}
-
-#[inline(always)]
-fn mphi_dual(z: Dual) -> Dual {
-    let opz = Dual::constant(1.0) + z;
-    let omz = Dual::constant(1.0) - z;
-    (opz.powf(2.0 / 3.0) + omz.powf(2.0 / 3.0)) * 0.5
-}
-
-#[inline(always)]
-fn g_pw92(rs: f64, p: &crate::lda::pw92::Pw92ComponentParams) -> f64 {
-    let rs12 = rs.sqrt();
-    let rs32 = rs * rs12;
-    let rs2 = rs * rs;
-    let q0 = 2.0 * p.a * (p.beta1 * rs12 + p.beta2 * rs + p.beta3 * rs32 + p.beta4 * rs2);
-    -2.0 * p.a * (1.0 + p.alpha1 * rs) * (1.0 + 1.0 / q0).ln()
-}
-
-#[inline(always)]
-fn g_pw92_dual(rs: Dual, p: &crate::lda::pw92::Pw92ComponentParams) -> Dual {
-    let rs12 = rs.sqrt();
-    let rs32 = rs * rs12;
-    let rs2 = rs * rs;
-    let q0 = Dual::constant(2.0 * p.a) * (rs12 * p.beta1 + rs * p.beta2 + rs32 * p.beta3 + rs2 * p.beta4);
-    Dual::constant(-2.0 * p.a) * (Dual::constant(1.0) + rs * p.alpha1) * (Dual::constant(1.0) + Dual::constant(1.0) / q0).ln()
-}
-
-#[inline(always)]
-fn lda_pw92_exc(rs: f64, zeta: f64) -> f64 {
-    let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
-    let c0 = 1.0 / PARAMS_PW.fz20;
-
-    let ec0 = g_pw92(rs, &PARAMS_PW.para);
-    if zeta.abs() < 1e-12 {
-        return ec0;
-    }
-
-    let ec1 = g_pw92(rs, &PARAMS_PW.ferro);
-    let ac = -g_pw92(rs, &PARAMS_PW.alpha);
-
-    let opz = (1.0 + zeta).max(0.0);
-    let omz = (1.0 - zeta).max(0.0);
-    let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
-    let zeta4 = zeta.powi(4);
-
-    ec0 + ac * c0 * f_zeta * (1.0 - zeta4) + (ec1 - ec0) * f_zeta * zeta4
-}
-
-#[inline(always)]
-fn lda_pw92_exc_dual_rs(rs: Dual, zeta: f64) -> Dual {
-    let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
-    let c0 = 1.0 / PARAMS_PW.fz20;
-
-    let ec0 = g_pw92_dual(rs, &PARAMS_PW.para);
-    if zeta.abs() < 1e-12 {
-        return ec0;
-    }
-
-    let ec1 = g_pw92_dual(rs, &PARAMS_PW.ferro);
-    let ac = -g_pw92_dual(rs, &PARAMS_PW.alpha);
-
-    let opz = (1.0 + zeta).max(0.0);
-    let omz = (1.0 - zeta).max(0.0);
-    let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
-    let zeta4 = zeta.powi(4);
-
-    ec0 + ac * (c0 * f_zeta * (1.0 - zeta4)) + (ec1 - ec0) * (f_zeta * zeta4)
-}
-
-#[inline(always)]
-fn lda_pw92_exc_dual_zeta(rs: f64, zeta: Dual) -> Dual {
-    let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
-    let c0 = 1.0 / PARAMS_PW.fz20;
-
-    let ec0 = g_pw92(rs, &PARAMS_PW.para);
-    let ec1 = g_pw92(rs, &PARAMS_PW.ferro);
-    let ac = -g_pw92(rs, &PARAMS_PW.alpha);
-
-    let opz = Dual::constant(1.0) + zeta;
-    let omz = Dual::constant(1.0) - zeta;
-    let f_zeta = (opz.powf(4.0 / 3.0) + omz.powf(4.0 / 3.0) - 2.0) / fz_denom;
-    let zeta2 = zeta * zeta;
-    let zeta4 = zeta2 * zeta2;
-
-    Dual::constant(ec0) + Dual::constant(ac * c0) * f_zeta * (Dual::constant(1.0) - zeta4)
-        + Dual::constant(ec1 - ec0) * f_zeta * zeta4
 }
 
 #[derive(Debug, Clone)]
@@ -160,130 +59,56 @@ impl Pw91Correlation {
     }
 
     #[inline(always)]
-    fn calc_pw91_c(&self, rs: f64, zeta: f64, sigma_tot: f64, rho: f64) -> f64 {
-        let ec_lda = lda_pw92_exc(rs, zeta);
-        if sigma_tot <= MIN_GRADIENT {
+    fn eval_eps_dv<const N: usize>(
+        &self,
+        rtot: DualVec<N>,
+        zeta: DualVec<N>,
+        stot: DualVec<N>,
+        unpol: bool,
+    ) -> DualVec<N> {
+        let rs = rs_3d_dv(rtot);
+        let ec_lda = if unpol {
+            g_pw92_dv(rs, &PARAMS_PW.para)
+        } else {
+            pw92_std_dv(rs, zeta)
+        };
+        if stot.val <= MIN_GRADIENT {
             return ec_lda;
         }
 
-        let phi = mphi(zeta);
-        let phi3 = phi * phi * phi;
-        let phi4 = phi3 * phi;
+        let phi = if unpol {
+            DualVec::constant(1.0)
+        } else {
+            mphi_dv(zeta)
+        };
+        let phi2 = phi * phi;
+        let phi3 = phi2 * phi;
+        let phi4 = phi2 * phi2;
 
-        let xt = sigma_tot.sqrt() / rho.powf(4.0 / 3.0);
-        let t = xt / (4.0 * 2.0_f64.powf(1.0 / 3.0) * phi * rs.sqrt());
-        let t2 = t * t;
-        let t4 = t2 * t2;
-
-        let expm1_arg = -2.0 * PW91_ALPHA * ec_lda / (phi3 * self.beta * self.beta);
-        let a = self.c2 / expm1_arg.exp_m1();
-
-        let num_h0 = self.c2 * (t2 + a * t4);
-        let den_h0 = 1.0 + a * t2 + a * a * t4;
-        let h0 = self.c1 * phi3 * (1.0 + num_h0 / den_h0).ln();
-
-        let rg = rg_c_xc(rs);
-        let delta_c = rg - C_XC0 - 3.0 * C_X / 7.0;
-        let h1 = self.nu * delta_c * phi3 * t2 * (self.h_a1 * rs * phi4 * t2).exp();
-
-        ec_lda + h0 + h1
-    }
-
-    #[inline(always)]
-    fn calc_pw91_c_dual_rho(&self, rho_dual: Dual, zeta: f64, sigma_tot: f64) -> Dual {
-        let four_pi_third = 4.0 * PI / 3.0;
-        let rs_dual = (Dual::constant(1.0) / (rho_dual * four_pi_third)).powf(1.0 / 3.0);
-
-        let ec_lda = lda_pw92_exc_dual_rs(rs_dual, zeta);
-        if sigma_tot <= MIN_GRADIENT {
-            return ec_lda;
-        }
-
-        let phi = mphi(zeta);
-        let phi3 = phi * phi * phi;
-        let phi4 = phi3 * phi;
-
-        let xt = Dual::constant(sigma_tot.sqrt()) / rho_dual.powf(4.0 / 3.0);
-        let t = xt / (rs_dual.sqrt() * (4.0 * 2.0_f64.powf(1.0 / 3.0) * phi));
-        let t2 = t * t;
-        let t4 = t2 * t2;
-
-        let expm1_arg = ec_lda * (-2.0 * PW91_ALPHA / (phi3 * self.beta * self.beta));
-        let a = Dual::constant(self.c2) / (expm1_arg.exp() - Dual::constant(1.0));
-
-        let num_h0 = (t2 + a * t4) * self.c2;
-        let den_h0 = Dual::constant(1.0) + a * t2 + (a * a) * t4;
-        let h0 = (Dual::constant(1.0) + num_h0 / den_h0).ln() * (self.c1 * phi3);
-
-        let rg = rg_c_xc_dual(rs_dual);
-        let delta_c = rg - Dual::constant(C_XC0 + 3.0 * C_X / 7.0);
-        let h1 = delta_c * t2 * (rs_dual * (self.h_a1 * phi4) * t2).exp() * (self.nu * phi3);
-
-        ec_lda + h0 + h1
-    }
-
-    #[inline(always)]
-    fn calc_pw91_c_dual_zeta(&self, rs: f64, zeta_dual: Dual, sigma_tot: f64, rho: f64) -> Dual {
-        let ec_lda = lda_pw92_exc_dual_zeta(rs, zeta_dual);
-        if sigma_tot <= MIN_GRADIENT {
-            return ec_lda;
-        }
-
-        let phi = mphi_dual(zeta_dual);
-        let phi3 = phi * phi * phi;
-        let phi4 = phi3 * phi;
-
-        let xt = sigma_tot.sqrt() / rho.powf(4.0 / 3.0);
-        let t = Dual::constant(xt / (4.0 * 2.0_f64.powf(1.0 / 3.0) * rs.sqrt())) / phi;
-        let t2 = t * t;
+        let r43 = rtot.powf(4.0 / 3.0);
+        let xt2 = stot / (r43 * r43);
+        let t2 = xt2 / (phi2 * rs * (16.0 * 2.0_f64.powf(2.0 / 3.0)));
         let t4 = t2 * t2;
 
         let expm1_arg = ec_lda * (-2.0 * PW91_ALPHA / (self.beta * self.beta)) / phi3;
-        let a = Dual::constant(self.c2) / (expm1_arg.exp() - Dual::constant(1.0));
+        let a = DualVec::constant(self.c2) / expm1_arg.expm1();
 
         let num_h0 = (t2 + a * t4) * self.c2;
-        let den_h0 = Dual::constant(1.0) + a * t2 + (a * a) * t4;
-        let h0 = (Dual::constant(1.0) + num_h0 / den_h0).ln() * (phi3 * self.c1);
+        let den_h0 = DualVec::constant(1.0) + a * t2 + (a * a) * t4;
+        let h0 = (num_h0 / den_h0).ln_1p() * (phi3 * self.c1);
 
-        let rg = rg_c_xc(rs);
-        let delta_c = rg - C_XC0 - 3.0 * C_X / 7.0;
-        let h1 = phi3 * t2 * (phi4 * (self.h_a1 * rs) * t2).exp() * (self.nu * delta_c);
+        let rg = rg_c_xc_dv(rs);
+        let delta_c = rg - (C_XC0 + 3.0 * C_X / 7.0);
+        let h1 = phi3 * t2 * (phi4 * rs * t2 * self.h_a1).exp() * delta_c * self.nu;
 
         ec_lda + h0 + h1
-    }
-
-    #[inline(always)]
-    fn calc_pw91_c_dual_sigma(&self, rs: f64, zeta: f64, sigma_dual: Dual, rho: f64) -> Dual {
-        let ec_lda = lda_pw92_exc(rs, zeta);
-
-        let phi = mphi(zeta);
-        let phi3 = phi * phi * phi;
-        let phi4 = phi3 * phi;
-
-        let xt = sigma_dual.sqrt() / rho.powf(4.0 / 3.0);
-        let t = xt / (4.0 * 2.0_f64.powf(1.0 / 3.0) * phi * rs.sqrt());
-        let t2 = t * t;
-        let t4 = t2 * t2;
-
-        let expm1_arg = -2.0 * PW91_ALPHA * ec_lda / (phi3 * self.beta * self.beta);
-        let a = self.c2 / expm1_arg.exp_m1();
-
-        let num_h0 = (t2 + t4 * a) * self.c2;
-        let den_h0 = Dual::constant(1.0) + t2 * a + t4 * (a * a);
-        let h0 = (Dual::constant(1.0) + num_h0 / den_h0).ln() * (self.c1 * phi3);
-
-        let rg = rg_c_xc(rs);
-        let delta_c = rg - C_XC0 - 3.0 * C_X / 7.0;
-        let h1 = t2 * (t2 * (self.h_a1 * rs * phi4)).exp() * (self.nu * delta_c * phi3);
-
-        Dual::constant(ec_lda) + h0 + h1
     }
 }
 
 impl Functional for Pw91Correlation {
     #[inline(always)]
     fn info(&self) -> &FunctionalInfo {
-        lookup_info_by_id(134).expect("Valid PW91 correlation info")
+        lookup_info_by_id(134).expect("XC_GGA_C_PW91 info exists")
     }
 
     #[inline(always)]
@@ -294,39 +119,7 @@ impl Functional for Pw91Correlation {
 
 impl GgaFunctional for Pw91Correlation {
     fn eval_exc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: &mut [f64]) {
-        match self.spin {
-            Spin::Unpolarized => {
-                for i in 0..np {
-                    let d = rho[i];
-                    if d > MIN_DENSITY {
-                        let r = (3.0 / (4.0 * PI * d)).powf(1.0 / 3.0);
-                        zk[i] = self.calc_pw91_c(r, 0.0, sigma[i], d);
-                    } else {
-                        zk[i] = 0.0;
-                    }
-                }
-            }
-            Spin::Polarized => {
-                for i in 0..np {
-                    let ra = rho[2 * i];
-                    let rb = rho[2 * i + 1];
-                    let rtot = ra + rb;
-
-                    if rtot > MIN_DENSITY {
-                        let r = (3.0 / (4.0 * PI * rtot)).powf(1.0 / 3.0);
-                        let zeta = ((ra - rb) / rtot).clamp(-0.999999999999, 0.999999999999);
-                        let sa = sigma[3 * i];
-                        let sab = sigma[3 * i + 1];
-                        let sb = sigma[3 * i + 2];
-                        let sigma_tot = (sa + 2.0 * sab + sb).max(0.0);
-
-                        zk[i] = self.calc_pw91_c(r, zeta, sigma_tot, rtot);
-                    } else {
-                        zk[i] = 0.0;
-                    }
-                }
-            }
-        }
+        self.eval_exc_vxc(np, rho, sigma, Some(zk), None, None);
     }
 
     fn eval_exc_vxc(
@@ -341,89 +134,29 @@ impl GgaFunctional for Pw91Correlation {
         match self.spin {
             Spin::Unpolarized => {
                 for i in 0..np {
-                    let d = rho[i];
-                    let s = sigma[i];
-                    if d > MIN_DENSITY {
-                        let r = (3.0 / (4.0 * PI * d)).powf(1.0 / 3.0);
-                        let ec = self.calc_pw91_c(r, 0.0, s, d);
-
-                        if let Some(ref mut z) = zk {
-                            z[i] = ec;
-                        }
-
-                        if vrho.is_some() || vsigma.is_some() {
-                            let dec_drho = self.calc_pw91_c_dual_rho(Dual::var(d), 0.0, s).der;
-                            let dec_dsigma = if s > MIN_GRADIENT {
-                                self.calc_pw91_c_dual_sigma(r, 0.0, Dual::var(s), d).der
-                            } else {
-                                0.0
-                            };
-
-                            if let Some(ref mut vr) = vrho {
-                                vr[i] = ec + d * dec_drho;
-                            }
-                            if let Some(ref mut vs) = vsigma {
-                                vs[i] = d * dec_dsigma;
-                            }
-                        }
-                    } else {
-                        if let Some(ref mut z) = zk {
-                            z[i] = 0.0;
-                        }
-                        if let Some(ref mut vr) = vrho {
-                            vr[i] = 0.0;
-                        }
-                        if let Some(ref mut vs) = vsigma {
-                            vs[i] = 0.0;
-                        }
+                    let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
+                        if let Some(ref mut vr) = vrho { vr[i] = 0.0; }
+                        if let Some(ref mut vs) = vsigma { vs[i] = 0.0; }
+                        continue;
                     }
+                    let rv = DualVec::<2>::var(r, 0);
+                    let sv = DualVec::<2>::var(sigma[i].max(0.0), 1);
+                    let eps = self.eval_eps_dv(rv, DualVec::constant(0.0), sv, true);
+                    let e = rv * eps;
+                    if let Some(ref mut z) = zk { z[i] = eps.val; }
+                    if let Some(ref mut vr) = vrho { vr[i] = e.der[0]; }
+                    if let Some(ref mut vs) = vsigma { vs[i] = e.der[1]; }
                 }
             }
             Spin::Polarized => {
                 for i in 0..np {
-                    let ra = rho[2 * i];
-                    let rb = rho[2 * i + 1];
+                    let ra = rho[2 * i].max(0.0);
+                    let rb = rho[2 * i + 1].max(0.0);
                     let rtot = ra + rb;
-
-                    if rtot > MIN_DENSITY {
-                        let r = (3.0 / (4.0 * PI * rtot)).powf(1.0 / 3.0);
-                        let zeta = ((ra - rb) / rtot).clamp(-0.999999999999, 0.999999999999);
-                        let sa = sigma[3 * i];
-                        let sab = sigma[3 * i + 1];
-                        let sb = sigma[3 * i + 2];
-                        let sigma_tot = (sa + 2.0 * sab + sb).max(0.0);
-
-                        let ec = self.calc_pw91_c(r, zeta, sigma_tot, rtot);
-                        if let Some(ref mut z) = zk {
-                            z[i] = ec;
-                        }
-
-                        if vrho.is_some() || vsigma.is_some() {
-                            let dec_drho = self.calc_pw91_c_dual_rho(Dual::var(rtot), zeta, sigma_tot).der;
-                            let dec_dzeta = self.calc_pw91_c_dual_zeta(r, Dual::var(zeta), sigma_tot, rtot).der;
-                            let dec_dsigma = if sigma_tot > MIN_GRADIENT {
-                                self.calc_pw91_c_dual_sigma(r, zeta, Dual::var(sigma_tot), rtot).der
-                            } else {
-                                0.0
-                            };
-
-                            if let Some(ref mut vr) = vrho {
-                                let common = ec + rtot * dec_drho;
-                                vr[2 * i] = common + (1.0 - zeta) * dec_dzeta;
-                                vr[2 * i + 1] = common - (1.0 + zeta) * dec_dzeta;
-                            }
-
-                            if let Some(ref mut vs) = vsigma {
-                                let v_stot = rtot * dec_dsigma;
-                                vs[3 * i] = v_stot;
-                                vs[3 * i + 1] = 2.0 * v_stot;
-                                vs[3 * i + 2] = v_stot;
-                            }
-                        }
-                    } else {
-                        if let Some(ref mut z) = zk {
-                            z[i] = 0.0;
-                        }
+                    if rtot <= MIN_DENSITY {
+                        if let Some(ref mut z) = zk { z[i] = 0.0; }
                         if let Some(ref mut vr) = vrho {
                             vr[2 * i] = 0.0;
                             vr[2 * i + 1] = 0.0;
@@ -433,6 +166,27 @@ impl GgaFunctional for Pw91Correlation {
                             vs[3 * i + 1] = 0.0;
                             vs[3 * i + 2] = 0.0;
                         }
+                        continue;
+                    }
+                    let stot = (sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2]).max(0.0);
+                    let rav = DualVec::<3>::var(ra, 0);
+                    let rbv = DualVec::<3>::var(rb, 1);
+                    let sv = DualVec::<3>::var(stot, 2);
+                    let rv = rav + rbv;
+                    let zeta = (rav - rbv) / rv;
+                    let eps = self.eval_eps_dv(rv, zeta, sv, false);
+                    let e = rv * eps;
+
+                    if let Some(ref mut z) = zk { z[i] = eps.val; }
+                    if let Some(ref mut vr) = vrho {
+                        vr[2 * i] = e.der[0];
+                        vr[2 * i + 1] = e.der[1];
+                    }
+                    if let Some(ref mut vs) = vsigma {
+                        let d_s = e.der[2];
+                        vs[3 * i] = d_s;
+                        vs[3 * i + 1] = 2.0 * d_s;
+                        vs[3 * i + 2] = d_s;
                     }
                 }
             }

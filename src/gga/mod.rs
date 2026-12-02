@@ -71,7 +71,7 @@ pub use zvpbeloc::{PbelocCorrelation, PbelocVariant};
 
 use std::f64::consts::PI;
 
-use crate::autodiff::Dual;
+use crate::autodiff::{Dual, DualVec};
 use crate::constants::{CX_SLATER, MIN_DENSITY};
 use crate::types::Spin;
 
@@ -367,6 +367,78 @@ pub(crate) fn eval_gga_from_spin_dual<F>(
                         Dual::var(sbb),
                     )
                     .der;
+                }
+            }
+        }
+    }
+}
+
+/// Evaluates any general GGA functional from energy-density-per-volume
+/// `f(ra, rb, saa, sab, sbb)` in a **single** vectorized `DualVec<5>` pass.
+#[inline(always)]
+pub(crate) fn eval_gga_from_spin_dv<F>(
+    spin: Spin,
+    np: usize,
+    rho: &[f64],
+    sigma: &[f64],
+    mut zk: Option<&mut [f64]>,
+    mut vrho: Option<&mut [f64]>,
+    mut vsigma: Option<&mut [f64]>,
+    f: F,
+) where
+    F: Fn(DualVec<5>, DualVec<5>, DualVec<5>, DualVec<5>, DualVec<5>) -> DualVec<5>,
+{
+    match spin {
+        Spin::Unpolarized => {
+            for i in 0..np {
+                let r = rho[i];
+                if r <= MIN_DENSITY {
+                    if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
+                    if let Some(v) = vrho.as_deref_mut() { v[i] = 0.0; }
+                    if let Some(vs) = vsigma.as_deref_mut() { vs[i] = 0.0; }
+                    continue;
+                }
+                let s = sigma[i].max(0.0);
+                let hr = DualVec { val: 0.5 * r, der: [0.5, 0.0, 0.0, 0.0, 0.0] };
+                let qs = DualVec { val: 0.25 * s, der: [0.0, 0.25, 0.0, 0.0, 0.0] };
+                let e = f(hr, hr, qs, qs, qs);
+                if let Some(z) = zk.as_deref_mut() { z[i] = e.val / r; }
+                if let Some(v) = vrho.as_deref_mut() { v[i] = e.der[0]; }
+                if let Some(vs) = vsigma.as_deref_mut() { vs[i] = e.der[1]; }
+            }
+        }
+        Spin::Polarized => {
+            for i in 0..np {
+                let ra = rho[2 * i].max(0.0);
+                let rb = rho[2 * i + 1].max(0.0);
+                let rtot = ra + rb;
+                if rtot <= MIN_DENSITY {
+                    if let Some(z) = zk.as_deref_mut() { z[i] = 0.0; }
+                    if let Some(v) = vrho.as_deref_mut() { v[2 * i] = 0.0; v[2 * i + 1] = 0.0; }
+                    if let Some(vs) = vsigma.as_deref_mut() {
+                        vs[3 * i] = 0.0; vs[3 * i + 1] = 0.0; vs[3 * i + 2] = 0.0;
+                    }
+                    continue;
+                }
+                let saa = sigma[3 * i].max(0.0);
+                let sab = sigma[3 * i + 1];
+                let sbb = sigma[3 * i + 2].max(0.0);
+                let e = f(
+                    DualVec::var(ra, 0),
+                    DualVec::var(rb, 1),
+                    DualVec::var(saa, 2),
+                    DualVec::var(sab, 3),
+                    DualVec::var(sbb, 4),
+                );
+                if let Some(z) = zk.as_deref_mut() { z[i] = e.val / rtot; }
+                if let Some(v) = vrho.as_deref_mut() {
+                    v[2 * i] = e.der[0];
+                    v[2 * i + 1] = e.der[1];
+                }
+                if let Some(vs) = vsigma.as_deref_mut() {
+                    vs[3 * i] = e.der[2];
+                    vs[3 * i + 1] = e.der[3];
+                    vs[3 * i + 2] = e.der[4];
                 }
             }
         }

@@ -6,14 +6,13 @@
 //! - `gga_c_bmk.c` (6): N12, N12_SX, GAM, BMK, TAU_HCTH, HYB_TAU_HCTH
 //! - `gga_c_hcth_a.c` (1): HCTH_A correlation
 
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{CX_SLATER, MIN_DENSITY};
-use crate::gga::eval_gga_from_spin_dual;
+use crate::gga::eval_gga_from_spin_dv;
 use crate::lda::erf_x::ErfLdaExchange;
-use crate::lda::modern_c::PmgbCorrelation;
-use crate::lda::rs_3d_dual;
-use crate::lda::vwn::vwn5_dual;
+use crate::lda::vwn::vwn5_dv;
+use crate::mgga::common::{pw92_std_dv, rs_3d_dv};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -265,20 +264,23 @@ impl B97Functional {
 }
 
 #[inline(always)]
-fn b97_g(gamma: f64, c: &[f64; 5], p: Dual) -> Dual {
+fn b97_g<const N: usize>(gamma: f64, c: &[f64; 5], p: DualVec<N>) -> DualVec<N> {
     let gp = p * gamma;
     let u = gp / (gp + 1.0);
-    // Horner evaluation: c0 + u*(c1 + u*(c2 + u*(c3 + u*c4)))
-    Dual::constant(c[0])
-        + u * (Dual::constant(c[1])
-            + u * (Dual::constant(c[2]) + u * (Dual::constant(c[3]) + u * c[4])))
+    DualVec::constant(c[0])
+        + u * (DualVec::constant(c[1])
+            + u * (DualVec::constant(c[2]) + u * (DualVec::constant(c[3]) + u * c[4])))
 }
 
 #[inline(always)]
-fn eval_lda_c(kind: B97LdaCorr, rs: Dual, zeta: Dual) -> Dual {
+fn eval_lda_c<const N: usize>(
+    kind: B97LdaCorr,
+    rs: DualVec<N>,
+    zeta: DualVec<N>,
+) -> DualVec<N> {
     match kind {
-        B97LdaCorr::Pw92Orig => PmgbCorrelation::f_pw_dual(rs, zeta, false),
-        B97LdaCorr::Vwn5 => vwn5_dual(rs, zeta),
+        B97LdaCorr::Pw92Orig => pw92_std_dv(rs, zeta),
+        B97LdaCorr::Vwn5 => vwn5_dv(rs, zeta),
     }
 }
 
@@ -311,64 +313,60 @@ impl GgaFunctional for B97Functional {
         let c_ab = self.c_ab;
         let c_spin_x = -CX_SLATER * 2.0_f64.powf(1.0 / 3.0);
 
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
             let has_a = ra.val > MIN_DENSITY;
             let has_b = rb.val > MIN_DENSITY;
 
-            let xa2 = if has_a { saa / ra.powf(8.0 / 3.0) } else { Dual::constant(0.0) };
-            let xb2 = if has_b { sbb / rb.powf(8.0 / 3.0) } else { Dual::constant(0.0) };
+            let xa2 = if has_a { saa / ra.powf(8.0 / 3.0) } else { DualVec::constant(0.0) };
+            let xb2 = if has_b { sbb / rb.powf(8.0 / 3.0) } else { DualVec::constant(0.0) };
 
-            let mut e_tot = Dual::constant(0.0);
+            let mut e_tot = DualVec::constant(0.0);
 
-            // Exchange part
             match x_mode {
                 B97ExchangeMode::None => {}
                 B97ExchangeMode::Slater(c_x) => {
                     if has_a {
-                        e_tot = e_tot + ra.powf(4.0 / 3.0) * c_spin_x * b97_g(0.004, &c_x, xa2);
+                        e_tot += ra.powf(4.0 / 3.0) * c_spin_x * b97_g(0.004, &c_x, xa2);
                     }
                     if has_b {
-                        e_tot = e_tot + rb.powf(4.0 / 3.0) * c_spin_x * b97_g(0.004, &c_x, xb2);
+                        e_tot += rb.powf(4.0 / 3.0) * c_spin_x * b97_g(0.004, &c_x, xb2);
                     }
                 }
                 B97ExchangeMode::Erf { c_x, omega } => {
                     if has_a {
-                        e_tot = e_tot
-                            + ErfLdaExchange::eval_channel_dual_omega(ra, omega)
-                                * b97_g(0.004, &c_x, xa2);
+                        e_tot += ErfLdaExchange::eval_channel_dv_omega(ra, omega)
+                            * b97_g(0.004, &c_x, xa2);
                     }
                     if has_b {
-                        e_tot = e_tot
-                            + ErfLdaExchange::eval_channel_dual_omega(rb, omega)
-                                * b97_g(0.004, &c_x, xb2);
+                        e_tot += ErfLdaExchange::eval_channel_dv_omega(rb, omega)
+                            * b97_g(0.004, &c_x, xb2);
                     }
                 }
             }
 
-            // Correlation part (Stoll decomposition of LDA correlation)
             let rtot = ra + rb;
             let zeta = (ra - rb) / rtot;
-            let e_lda_tot = rtot * eval_lda_c(c_lda, rs_3d_dual(rtot), zeta);
+            let e_lda_tot = rtot * eval_lda_c(c_lda, rs_3d_dv(rtot), zeta);
             let e_aa = if has_a {
-                ra * eval_lda_c(c_lda, rs_3d_dual(ra), Dual::constant(1.0))
+                ra * eval_lda_c(c_lda, rs_3d_dv(ra), DualVec::constant(1.0))
             } else {
-                Dual::constant(0.0)
+                DualVec::constant(0.0)
             };
             let e_bb = if has_b {
-                rb * eval_lda_c(c_lda, rs_3d_dual(rb), Dual::constant(1.0))
+                rb * eval_lda_c(c_lda, rs_3d_dv(rb), DualVec::constant(1.0))
             } else {
-                Dual::constant(0.0)
+                DualVec::constant(0.0)
             };
             let e_ab = e_lda_tot - e_aa - e_bb;
 
             if has_a {
-                e_tot = e_tot + e_aa * b97_g(0.2, &c_ss, xa2);
+                e_tot += e_aa * b97_g(0.2, &c_ss, xa2);
             }
             if has_b {
-                e_tot = e_tot + e_bb * b97_g(0.2, &c_ss, xb2);
+                e_tot += e_bb * b97_g(0.2, &c_ss, xb2);
             }
             if has_a && has_b {
-                e_tot = e_tot + e_ab * b97_g(0.006, &c_ab, (xa2 + xb2) * 0.5);
+                e_tot += e_ab * b97_g(0.006, &c_ab, (xa2 + xb2) * 0.5);
             }
 
             e_tot

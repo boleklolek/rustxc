@@ -11,9 +11,10 @@
 //! References:
 //! - S. H. Vosko, L. Wilk, and M. Nusair, Can. J. Phys. 58, 1200 (1980)
 
-use crate::autodiff::Dual;
+use crate::autodiff::{Dual, DualVec};
 use crate::catalog_generated::lookup_info_by_id;
 use crate::lda::{eval_lda_from_rho_zeta, f_zeta_dual, rs_3d_dual};
+use crate::mgga::common::f_zeta_dv;
 use crate::traits::{Functional, LdaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -126,6 +127,38 @@ pub(crate) fn vwn5_dual(rs: Dual, zeta: Dual) -> Dual {
     let fz = f_zeta_dual(zeta);
     let z4 = zeta.powi(4);
     ec0 + ac * c0 * fz * (Dual::constant(1.0) - z4) + (ec1 - ec0) * fz * z4
+}
+
+#[inline(always)]
+fn vwn_kernel_dv<const N: usize>(x: DualVec<N>, p: &VwnParams) -> DualVec<N> {
+    let q = (4.0 * p.c - p.b * p.b).sqrt();
+    let xx = x * x + x * p.b + p.c;
+    let xx0 = p.x0 * p.x0 + p.b * p.x0 + p.c;
+
+    let atan1 = (DualVec::constant(q) / (x * 2.0 + p.b)).atan();
+    let term1 = (x * x / xx).ln() + atan1 * (2.0 * p.b / q);
+
+    let dx0 = x - p.x0;
+    let term2 = (dx0 * dx0 / xx).ln() + atan1 * (2.0 * (p.b + 2.0 * p.x0) / q);
+
+    (term1 - term2 * (p.b * p.x0 / xx0)) * p.a
+}
+
+/// Evaluates VWN5 correlation energy per particle as a `DualVec<N>` function of `(rs, zeta)`.
+#[inline(always)]
+pub(crate) fn vwn5_dv<const N: usize>(rs: DualVec<N>, zeta: DualVec<N>) -> DualVec<N> {
+    let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+    let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
+    let x = rs.sqrt();
+    let ec0 = vwn_kernel_dv(x, &VWN5_PARA);
+    if zeta.val == 0.0 && zeta.der.iter().all(|&d| d == 0.0) {
+        return ec0;
+    }
+    let ec1 = vwn_kernel_dv(x, &VWN5_FERRO);
+    let ac = vwn_kernel_dv(x, &VWN5_ALPHA);
+    let fz = f_zeta_dv(zeta);
+    let z4 = zeta.powi(4);
+    ec0 + ac * c0 * fz * (DualVec::constant(1.0) - z4) + (ec1 - ec0) * fz * z4
 }
 
 impl Functional for VwnCorrelation {
