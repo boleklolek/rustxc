@@ -5,11 +5,13 @@
 mod eval;
 mod fxc;
 mod kxc;
+mod lxc;
 mod params;
 
 pub use eval::*;
 pub use fxc::*;
 pub use kxc::*;
+pub use lxc::*;
 pub use params::*;
 
 use std::os::raw::{c_char, c_double, c_int};

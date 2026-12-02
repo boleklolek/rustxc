@@ -47,6 +47,11 @@ pub trait LdaFunctional: Functional {
     fn eval_kxc(&self, np: usize, rho: &[f64], v3rho3: &mut [f64]) {
         crate::kxc::lda_kxc_fd(self, np, rho, v3rho3);
     }
+
+    /// Evaluates 4th derivatives ($v_{4\rho4}$: length `np` unpol, `5 * np` pol).
+    fn eval_lxc(&self, np: usize, rho: &[f64], v4rho4: &mut [f64]) {
+        crate::lxc::lda_lxc_fd(self, np, rho, v4rho4);
+    }
 }
 
 /// Generalized Gradient Approximation (GGA) functional evaluation trait
@@ -98,6 +103,32 @@ pub trait GgaFunctional: Functional {
         v3sigma3: Option<&mut [f64]>,
     ) {
         crate::kxc::gga_kxc_fd(self, np, rho, sigma, v3rho3, v3rho2sigma, v3rhosigma2, v3sigma3);
+    }
+
+    /// Evaluates 4th derivatives ($v_{4\rho4}, v_{4\rho3\sigma}, v_{4\rho2\sigma2}, v_{4\rho\sigma3}, v_{4\sigma4}$).
+    #[allow(clippy::too_many_arguments)]
+    fn eval_lxc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        v4rho4: Option<&mut [f64]>,
+        v4rho3sigma: Option<&mut [f64]>,
+        v4rho2sigma2: Option<&mut [f64]>,
+        v4rhosigma3: Option<&mut [f64]>,
+        v4sigma4: Option<&mut [f64]>,
+    ) {
+        crate::lxc::gga_lxc_fd(
+            self,
+            np,
+            rho,
+            sigma,
+            v4rho4,
+            v4rho3sigma,
+            v4rho2sigma2,
+            v4rhosigma3,
+            v4sigma4,
+        );
     }
 }
 
@@ -151,6 +182,46 @@ pub struct MggaKxcOut<'a> {
     pub v3lapl2tau: Option<&'a mut [f64]>,
     pub v3lapltau2: Option<&'a mut [f64]>,
     pub v3tau3: Option<&'a mut [f64]>,
+}
+
+/// Optional output buffers for Meta-GGA fourth derivatives (`eval_lxc`).
+#[derive(Default)]
+pub struct MggaLxcOut<'a> {
+    pub v4rho4: Option<&'a mut [f64]>,
+    pub v4rho3sigma: Option<&'a mut [f64]>,
+    pub v4rho3lapl: Option<&'a mut [f64]>,
+    pub v4rho3tau: Option<&'a mut [f64]>,
+    pub v4rho2sigma2: Option<&'a mut [f64]>,
+    pub v4rho2sigmalapl: Option<&'a mut [f64]>,
+    pub v4rho2sigmatau: Option<&'a mut [f64]>,
+    pub v4rho2lapl2: Option<&'a mut [f64]>,
+    pub v4rho2lapltau: Option<&'a mut [f64]>,
+    pub v4rho2tau2: Option<&'a mut [f64]>,
+    pub v4rhosigma3: Option<&'a mut [f64]>,
+    pub v4rhosigma2lapl: Option<&'a mut [f64]>,
+    pub v4rhosigma2tau: Option<&'a mut [f64]>,
+    pub v4rhosigmalapl2: Option<&'a mut [f64]>,
+    pub v4rhosigmalapltau: Option<&'a mut [f64]>,
+    pub v4rhosigmatau2: Option<&'a mut [f64]>,
+    pub v4rholapl3: Option<&'a mut [f64]>,
+    pub v4rholapl2tau: Option<&'a mut [f64]>,
+    pub v4rholapltau2: Option<&'a mut [f64]>,
+    pub v4rhotau3: Option<&'a mut [f64]>,
+    pub v4sigma4: Option<&'a mut [f64]>,
+    pub v4sigma3lapl: Option<&'a mut [f64]>,
+    pub v4sigma3tau: Option<&'a mut [f64]>,
+    pub v4sigma2lapl2: Option<&'a mut [f64]>,
+    pub v4sigma2lapltau: Option<&'a mut [f64]>,
+    pub v4sigma2tau2: Option<&'a mut [f64]>,
+    pub v4sigmalapl3: Option<&'a mut [f64]>,
+    pub v4sigmalapl2tau: Option<&'a mut [f64]>,
+    pub v4sigmalapltau2: Option<&'a mut [f64]>,
+    pub v4sigmatau3: Option<&'a mut [f64]>,
+    pub v4lapl4: Option<&'a mut [f64]>,
+    pub v4lapl3tau: Option<&'a mut [f64]>,
+    pub v4lapl2tau2: Option<&'a mut [f64]>,
+    pub v4lapltau3: Option<&'a mut [f64]>,
+    pub v4tau4: Option<&'a mut [f64]>,
 }
 
 /// Meta-Generalized Gradient Approximation (meta-GGA) functional evaluation trait
@@ -212,5 +283,18 @@ pub trait MggaFunctional: Functional {
         out: MggaKxcOut<'_>,
     ) {
         crate::kxc::mgga_kxc_fd(self, np, rho, sigma, lapl, tau, out);
+    }
+
+    /// Evaluates 4th derivatives (`v4rho4`, ..., `v4tau4`).
+    fn eval_lxc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        lapl: Option<&[f64]>,
+        tau: &[f64],
+        out: MggaLxcOut<'_>,
+    ) {
+        crate::lxc::mgga_lxc_fd(self, np, rho, sigma, lapl, tau, out);
     }
 }

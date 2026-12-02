@@ -76,6 +76,7 @@ void xc_lda_exc_vxc(const xc_func_type *p, size_t np, const double *rho,
                     double *zk, double *vrho);
 void xc_lda_fxc(const xc_func_type *p, size_t np, const double *rho, double *v2rho2);
 void xc_lda_kxc(const xc_func_type *p, size_t np, const double *rho, double *v3rho3);
+void xc_lda_lxc(const xc_func_type *p, size_t np, const double *rho, double *v4rho4);
 
 /* GGA evaluation */
 void xc_gga_exc(const xc_func_type *p, size_t np, const double *rho,
@@ -90,6 +91,9 @@ void xc_gga_fxc(const xc_func_type *p, size_t np, const double *rho,
 void xc_gga_kxc(const xc_func_type *p, size_t np, const double *rho,
                 const double *sigma, double *v3rho3, double *v3rho2sigma,
                 double *v3rhosigma2, double *v3sigma3);
+void xc_gga_lxc(const xc_func_type *p, size_t np, const double *rho,
+                const double *sigma, double *v4rho4, double *v4rho3sigma,
+                double *v4rho2sigma2, double *v4rhosigma3, double *v4sigma4);
 
 /* meta-GGA evaluation */
 void xc_mgga_exc(const xc_func_type *p, size_t np, const double *rho,
@@ -117,6 +121,20 @@ void xc_mgga_kxc(const xc_func_type *p, size_t np, const double *rho,
                  double *v3sigma2tau, double *v3sigmalapl2, double *v3sigmalapltau,
                  double *v3sigmatau2, double *v3lapl3, double *v3lapl2tau,
                  double *v3lapltau2, double *v3tau3);
+void xc_mgga_lxc(const xc_func_type *p, size_t np, const double *rho,
+                 const double *sigma, const double *lapl, const double *tau,
+                 double *v4rho4, double *v4rho3sigma, double *v4rho3lapl,
+                 double *v4rho3tau, double *v4rho2sigma2, double *v4rho2sigmalapl,
+                 double *v4rho2sigmatau, double *v4rho2lapl2, double *v4rho2lapltau,
+                 double *v4rho2tau2, double *v4rhosigma3, double *v4rhosigma2lapl,
+                 double *v4rhosigma2tau, double *v4rhosigmalapl2, double *v4rhosigmalapltau,
+                 double *v4rhosigmatau2, double *v4rholapl3, double *v4rholapl2tau,
+                 double *v4rholapltau2, double *v4rhotau3, double *v4sigma4,
+                 double *v4sigma3lapl, double *v4sigma3tau, double *v4sigma2lapl2,
+                 double *v4sigma2lapltau, double *v4sigma2tau2, double *v4sigmalapl3,
+                 double *v4sigmalapl2tau, double *v4sigmalapltau2, double *v4sigmatau3,
+                 double *v4lapl4, double *v4lapl3tau, double *v4lapl2tau2,
+                 double *v4lapltau3, double *v4tau4);
 
 /* Metadata & hybrid/NLC queries */
 int    xc_functional_get_number(const char *name);

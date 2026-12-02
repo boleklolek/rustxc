@@ -14,6 +14,7 @@ pub mod gga;
 pub mod hyb_nlc_generated;
 pub mod kxc;
 pub mod lda;
+pub mod lxc;
 pub mod mgga;
 pub mod mixed;
 pub mod mixed_generated;

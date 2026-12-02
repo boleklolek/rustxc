@@ -471,3 +471,92 @@ fn test_c_abi_kxc_and_catalog_info() {
         xc_func_free(p);
     }
 }
+
+#[test]
+fn test_c_abi_lxc_lda_gga_mgga() {
+    use rustxc::ffi::{xc_gga_lxc, xc_lda_lxc, xc_mgga_lxc};
+
+    unsafe {
+        let p = xc_func_alloc();
+
+        // 1. LDA_X (1) 4th derivative vs exact analytical formula:
+        // e(rho) = -Cx * rho^(4/3) => d^4e/drho^4 = -(40/81) * Cx * rho^(-8/3)
+        let cx = 0.75 * (3.0 / std::f64::consts::PI).cbrt();
+        assert_eq!(xc_func_init(p, 1, XC_UNPOLARIZED), 0);
+        let rho_u = [0.5_f64];
+        let mut v4_u = [0.0_f64];
+        xc_lda_lxc(p, 1, rho_u.as_ptr(), v4_u.as_mut_ptr());
+        let expected_u = -(40.0 / 81.0) * cx * rho_u[0].powf(-8.0 / 3.0);
+        assert!(
+            (v4_u[0] - expected_u).abs() / expected_u.abs() < 1e-4,
+            "LDA_X unpol lxc: got {}, expected {}",
+            v4_u[0],
+            expected_u
+        );
+        xc_func_end(p);
+
+        // LDA_X polarized
+        assert_eq!(xc_func_init(p, 1, XC_POLARIZED), 0);
+        let rho_p = [0.4_f64, 0.25];
+        let mut v4_p = [0.0_f64; 5];
+        xc_lda_lxc(p, 1, rho_p.as_ptr(), v4_p.as_mut_ptr());
+        let exp_aaaa = -(40.0 / 81.0) * cx * 2.0_f64.cbrt() * rho_p[0].powf(-8.0 / 3.0);
+        let exp_bbbb = -(40.0 / 81.0) * cx * 2.0_f64.cbrt() * rho_p[1].powf(-8.0 / 3.0);
+        assert!((v4_p[0] - exp_aaaa).abs() / exp_aaaa.abs() < 1e-4);
+        assert!(v4_p[1].abs() < 1e-6 && v4_p[2].abs() < 1e-6 && v4_p[3].abs() < 1e-6);
+        assert!((v4_p[4] - exp_bbbb).abs() / exp_bbbb.abs() < 1e-4);
+        xc_func_end(p);
+
+        // 2. GGA B3LYP (402) lxc polarized
+        assert_eq!(xc_func_init(p, 402, XC_POLARIZED), 0);
+        let sig_p = [0.25_f64, 0.05, 0.15];
+        let mut v4r4 = [0.0_f64; 5];
+        let mut v4r3s = [0.0_f64; 12];
+        let mut v4r2s2 = [0.0_f64; 18];
+        let mut v4rs3 = [0.0_f64; 20];
+        let mut v4s4 = [0.0_f64; 15];
+        xc_gga_lxc(
+            p, 1, rho_p.as_ptr(), sig_p.as_ptr(),
+            v4r4.as_mut_ptr(), v4r3s.as_mut_ptr(), v4r2s2.as_mut_ptr(),
+            v4rs3.as_mut_ptr(), v4s4.as_mut_ptr(),
+        );
+        assert!(v4r4.iter().all(|v| v.is_finite() && *v != 0.0));
+        assert!(v4r3s.iter().all(|v| v.is_finite()));
+        assert!(v4r2s2.iter().all(|v| v.is_finite()));
+        assert!(v4rs3.iter().all(|v| v.is_finite()));
+        assert!(v4s4.iter().all(|v| v.is_finite()));
+        xc_func_end(p);
+
+        // 3. MGGA SCAN_X (263) lxc unpolarized
+        assert_eq!(xc_func_init(p, 263, XC_UNPOLARIZED), 0);
+        let r_u = [0.5_f64];
+        let s_u = [0.15_f64];
+        let t_u = [0.6_f64];
+        let mut r4 = [0.0_f64];
+        let mut s4 = [0.0_f64];
+        let mut t4 = [0.0_f64];
+        xc_mgga_lxc(
+            p, 1, r_u.as_ptr(), s_u.as_ptr(), std::ptr::null(), t_u.as_ptr(),
+            r4.as_mut_ptr(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            s4.as_mut_ptr(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            t4.as_mut_ptr(),
+        );
+        for v in [r4[0], s4[0], t4[0]] {
+            assert!(v.is_finite() && v != 0.0, "SCAN lxc component not finite/nonzero");
+        }
+        xc_func_end(p);
+        xc_func_free(p);
+    }
+}

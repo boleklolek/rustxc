@@ -17,10 +17,10 @@ Incluye funcionales 1D, 2D y 3D; intercambio, correlación, XC y cinéticos; hí
 
 - **100% Pure Rust**: solo `libm` como dependencia obligatoria (`rayon` y `serde` opcionales).
 - **Autodiferenciación vectorizada (`DualVec<N>` y `Dual2<N>`)** en [src/autodiff/](src/autodiff/): calcula $\epsilon_{\text{xc}}$, todas las 1.ª derivadas analíticas ($v_\rho, v_\sigma, v_{\nabla^2\rho}, v_\tau$) y 2.ª derivadas analíticas (`fxc`) en una sola pasada.
-- **Derivadas de 2.º (`fxc`) y 3.er orden (`kxc`) universales** ([src/fxc.rs](src/fxc.rs), [src/kxc.rs](src/kxc.rs)): todos los 712 funcionales soportan `eval_fxc` y `eval_kxc` (con `Dual2<N>` analítico en `PW92`, `VWN`, `PBE`, `B88`, `LYP` y `B3LYP`/`PBEH`), incluyendo `par_eval_*_fxc` con Rayon.
+- **Derivadas de 2.º (`fxc`), 3.er (`kxc`) y 4.º orden (`lxc`) universales** ([src/fxc.rs](src/fxc.rs), [src/kxc.rs](src/kxc.rs), [src/lxc.rs](src/lxc.rs)): todos los 712 funcionales soportan `eval_fxc`, `eval_kxc` y `eval_lxc` (con `Dual2<N>` analítico en `PW92`, `VWN`, `PBE`, `B88`, `LYP` y `B3LYP`/`PBEH`), incluyendo `par_eval_*_fxc` con Rayon.
 - **Evaluación sin asignaciones en heap**: chunking residente en caché L1 en evaluadores compuestos ([src/mixed.rs](src/mixed.rs)), correlaciones GGA/MGGA y límites FFI.
-- **Interfaz C ABI compatible con LibXC 7.1.2** ([src/ffi/](src/ffi/), [include/xc.h](include/xc.h)): `xc_func_alloc/init/end/free`, `xc_{lda,gga,mgga}_{exc,vxc,exc_vxc,fxc,kxc}`, umbrales (`dens/zeta/sigma/tau`, `fhc_enforcement`), `ext_params` (494 funcionales), descubrimiento del catálogo (`xc_number_of_functionals`, `xc_available_functional_numbers`, `xc_func_info_get_*`), `xc_hyb_{exx,cam}_coef`, `xc_nlc_coef`, protegidos con `catch_unwind`.
-- **Wrapper Python compatible con `pylibxc`** ([python/rustxc/](python/rustxc/)): reemplazo directo (`RustXCFunctional` / alias `LibXCFunctional`) respaldado por `ctypes` + `librustxc.so`.
+- **Interfaz C ABI + Fortran 2003 compatible con LibXC 7.1.2** ([src/ffi/](src/ffi/), [include/xc.h](include/xc.h), [fortran/xc_f03_lib_m.f90](fortran/xc_f03_lib_m.f90)): `xc_func_alloc/init/end/free`, `xc_{lda,gga,mgga}_{exc,vxc,exc_vxc,fxc,kxc,lxc}`, umbrales (`dens/zeta/sigma/tau`, `fhc_enforcement`), `ext_params` (494 funcionales), descubrimiento del catálogo (`xc_number_of_functionals`, `xc_available_functional_numbers`, `xc_functional_get_name`, `xc_func_info_get_*`), `xc_hyb_{exx,cam}_coef`, `xc_nlc_coef`, protegidos con `catch_unwind`.
+- **Wrapper Python compatible con `pylibxc`** ([python/rustxc/](python/rustxc/)): reemplazo directo (`RustXCFunctional` / alias `LibXCFunctional`) con soporte `do_exc`, `do_vxc`, `do_fxc`, `do_kxc` y `do_lxc`.
 
 ## Uso rápido
 

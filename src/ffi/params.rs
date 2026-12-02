@@ -78,8 +78,8 @@ pub unsafe extern "C" fn xc_func_info_get_flags(info: *const XcFuncInfoType) -> 
     }
     match crate::catalog_generated::lookup_info_by_id((*info).functional_id) {
         Some(i) => {
-            // All 712 functionals support vxc, fxc, kxc; exc is true unless vxc-only
-            let mut f = 2 | 4 | 8;
+            // All 712 functionals support vxc, fxc, kxc, lxc; exc is true unless vxc-only
+            let mut f = 2 | 4 | 8 | 16;
             if i.flags.exc {
                 f |= 1;
             }
@@ -291,16 +291,24 @@ unsafe fn rebuild_with_ext_params(p: *mut XcFuncType) {
         ids::XC_GGA_X_B88 if pars.len() >= 2 => Some(FunctionalInstance::Gga(Box::new(
             Becke88Exchange::with_id_params(id, spin, pars[0], pars[1]),
         ))),
-        ids::XC_GGA_C_PBE if pars.len() >= 2 => Some(FunctionalInstance::Gga(Box::new(
-            PbeCorrelation::with_full_params(
-                id,
-                spin,
-                pars[0],
-                pars[1],
-                *pars.get(2).unwrap_or(&1.0),
-                *pars.get(3).unwrap_or(&1.0),
-            ),
-        ))),
+        ids::XC_GGA_C_PBE
+        | ids::XC_GGA_C_PBE_SOL
+        | ids::XC_GGA_C_PBE_MOL
+        | ids::XC_GGA_C_APBE
+        | ids::XC_GGA_C_XPBE
+            if pars.len() >= 2 =>
+        {
+            Some(FunctionalInstance::Gga(Box::new(
+                PbeCorrelation::with_full_params(
+                    id,
+                    spin,
+                    pars[0],
+                    pars[1],
+                    *pars.get(2).unwrap_or(&1.0),
+                    *pars.get(3).unwrap_or(&1.0),
+                ),
+            )))
+        }
         ids::XC_GGA_C_LYP if pars.len() >= 4 => Some(FunctionalInstance::Gga(Box::new(
             LypCorrelation::with_params(spin, pars[0], pars[1], pars[2], pars[3]),
         ))),
@@ -310,11 +318,16 @@ unsafe fn rebuild_with_ext_params(p: *mut XcFuncType) {
                 spin, pars[0],
             ))))
         }
-        ids::XC_HYB_GGA_XC_B3LYP if pars.len() >= 3 => {
+        ids::XC_HYB_GGA_XC_B3LYP | ids::XC_HYB_GGA_XC_B3LYP5 if pars.len() >= 3 => {
             let (a0, ax, ac) = (pars[0], pars[1], pars[2]);
             (*p).exx_coef = a0;
             (*p).cam_alpha = a0;
             let info = lookup_info_by_id(id).cloned().expect("B3LYP info");
+            let vwn = if id == ids::XC_HYB_GGA_XC_B3LYP5 {
+                VwnCorrelation::new(spin)
+            } else {
+                VwnCorrelation::new_rpa(spin)
+            };
             Some(FunctionalInstance::Gga(Box::new(MixedFunctional::new(
                 info,
                 spin,
@@ -326,7 +339,7 @@ unsafe fn rebuild_with_ext_params(p: *mut XcFuncType) {
                 vec![
                     (1.0 - a0 - ax, FunctionalInstance::Lda(Box::new(SlaterExchange::new(spin)))),
                     (ax, FunctionalInstance::Gga(Box::new(Becke88Exchange::new(spin)))),
-                    (1.0 - ac, FunctionalInstance::Lda(Box::new(VwnCorrelation::new_rpa(spin)))),
+                    (1.0 - ac, FunctionalInstance::Lda(Box::new(vwn))),
                     (ac, FunctionalInstance::Gga(Box::new(LypCorrelation::new(spin)))),
                 ],
             ))))
@@ -350,7 +363,47 @@ unsafe fn rebuild_with_ext_params(p: *mut XcFuncType) {
                 ],
             ))))
         }
-        _ => None,
+        ids::XC_HYB_GGA_XC_HSE06 | ids::XC_HYB_GGA_XC_HSE03 if pars.len() >= 2 => {
+            let (beta, omega) = (pars[0], pars[1]);
+            (*p).cam_omega = omega;
+            (*p).cam_beta = beta;
+            let info = lookup_info_by_id(id).cloned().expect("HSE info");
+            Some(FunctionalInstance::Gga(Box::new(MixedFunctional::new(
+                info,
+                spin,
+                omega,
+                0.0,
+                beta,
+                0.0,
+                0.0,
+                vec![
+                    (1.0, FunctionalInstance::Gga(Box::new(PbeExchange::new(spin)))),
+                    (-beta, FunctionalInstance::Gga(Box::new(WpbehExchange::with_omega(spin, omega)))),
+                    (1.0, FunctionalInstance::Gga(Box::new(PbeCorrelation::new(spin)))),
+                ],
+            ))))
+        }
+        _ => {
+            // Generic hybrid/CAM coefficient sync for any functional whose ext_params
+            // include standard LibXC names (_alpha, _beta, _omega, _a0)
+            let specs = lookup_ext_params(id);
+            for (spec, &val) in specs.iter().zip(pars.iter()) {
+                match spec.name.to_bytes() {
+                    b"_a0" | b"_alpha" => {
+                        (*p).exx_coef = val;
+                        (*p).cam_alpha = val;
+                    }
+                    b"_beta" => {
+                        (*p).cam_beta = val;
+                    }
+                    b"_omega" => {
+                        (*p).cam_omega = val;
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
     };
 
     if let Some(new_inst) = rebuilt {

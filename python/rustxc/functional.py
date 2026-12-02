@@ -166,6 +166,7 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
     lib.xc_lda_exc_vxc.argtypes = [_c_void_p, _c_size_t, _c_double_p, _c_double_p, _c_double_p]
     lib.xc_lda_fxc.argtypes = [_c_void_p, _c_size_t, _c_double_p, _c_double_p]
     lib.xc_lda_kxc.argtypes = [_c_void_p, _c_size_t, _c_double_p, _c_double_p]
+    lib.xc_lda_lxc.argtypes = [_c_void_p, _c_size_t, _c_double_p, _c_double_p]
 
     # GGA
     lib.xc_gga_exc.argtypes = [_c_void_p, _c_size_t, _c_double_p, _c_double_p, _c_double_p]
@@ -182,6 +183,10 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
         _c_void_p, _c_size_t, _c_double_p, _c_double_p,
         _c_double_p, _c_double_p, _c_double_p, _c_double_p,
     ]
+    lib.xc_gga_lxc.argtypes = [
+        _c_void_p, _c_size_t, _c_double_p, _c_double_p,
+        _c_double_p, _c_double_p, _c_double_p, _c_double_p, _c_double_p,
+    ]
 
     # MGGA
     lib.xc_mgga_exc.argtypes = [
@@ -197,6 +202,7 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
     ]
     lib.xc_mgga_fxc.argtypes = [_c_void_p, _c_size_t] + [_c_double_p] * 14
     lib.xc_mgga_kxc.argtypes = [_c_void_p, _c_size_t] + [_c_double_p] * 24
+    lib.xc_mgga_lxc.argtypes = [_c_void_p, _c_size_t] + [_c_double_p] * 39
 
 
 def version() -> str:
@@ -376,6 +382,7 @@ class RustXCFunctional:
         do_vxc: bool = True,
         do_fxc: bool = False,
         do_kxc: bool = False,
+        do_lxc: bool = False,
     ) -> Dict[str, np.ndarray]:
         """Evaluate functional energy density and derivatives, matching `pylibxc` output keys."""
         if not isinstance(inp, dict):
@@ -418,6 +425,11 @@ class RustXCFunctional:
                 v3, v3_p = _alloc_out(npts, 4 if pol else 1)
                 self._lib.xc_lda_kxc(self._func_ptr, npts, rho_p, v3_p)
                 ret["v3rho3"] = v3
+
+            if do_lxc:
+                v4, v4_p = _alloc_out(npts, 5 if pol else 1)
+                self._lib.xc_lda_lxc(self._func_ptr, npts, rho_p, v4_p)
+                ret["v4rho4"] = v4
 
         elif fam in (XC_FAMILY_GGA, XC_FAMILY_HYB_GGA):
             sig_arr, sig_p = _as_c_f64(inp["sigma"])
@@ -462,6 +474,22 @@ class RustXCFunctional:
                 ret["v3rho2sigma"] = v3r2s
                 ret["v3rhosigma2"] = v3rs2
                 ret["v3sigma3"] = v3s3
+
+            if do_lxc:
+                v4r4, v4r4_p = _alloc_out(npts, 5 if pol else 1)
+                v4r3s, v4r3s_p = _alloc_out(npts, 12 if pol else 1)
+                v4r2s2, v4r2s2_p = _alloc_out(npts, 18 if pol else 1)
+                v4rs3, v4rs3_p = _alloc_out(npts, 20 if pol else 1)
+                v4s4, v4s4_p = _alloc_out(npts, 15 if pol else 1)
+                self._lib.xc_gga_lxc(
+                    self._func_ptr, npts, rho_p, sig_p,
+                    v4r4_p, v4r3s_p, v4r2s2_p, v4rs3_p, v4s4_p,
+                )
+                ret["v4rho4"] = v4r4
+                ret["v4rho3sigma"] = v4r3s
+                ret["v4rho2sigma2"] = v4r2s2
+                ret["v4rhosigma3"] = v4rs3
+                ret["v4sigma4"] = v4s4
 
         elif fam in (XC_FAMILY_MGGA, XC_FAMILY_HYB_MGGA):
             sig_arr, sig_p = _as_c_f64(inp["sigma"])
@@ -565,6 +593,54 @@ class RustXCFunctional:
                     else:
                         ptrs3.append(_c_double_p())
                 self._lib.xc_mgga_kxc(self._func_ptr, npts, rho_p, sig_p, lapl_p, tau_p, *ptrs3)
+
+            if do_lxc:
+                specs4 = [
+                    ("v4rho4", 5 if pol else 1, True),
+                    ("v4rho3sigma", 12 if pol else 1, True),
+                    ("v4rho3lapl", 8 if pol else 1, has_lapl),
+                    ("v4rho3tau", 8 if pol else 1, True),
+                    ("v4rho2sigma2", 18 if pol else 1, True),
+                    ("v4rho2sigmalapl", 18 if pol else 1, has_lapl),
+                    ("v4rho2sigmatau", 18 if pol else 1, True),
+                    ("v4rho2lapl2", 9 if pol else 1, has_lapl),
+                    ("v4rho2lapltau", 12 if pol else 1, has_lapl),
+                    ("v4rho2tau2", 9 if pol else 1, True),
+                    ("v4rhosigma3", 20 if pol else 1, True),
+                    ("v4rhosigma2lapl", 24 if pol else 1, has_lapl),
+                    ("v4rhosigma2tau", 24 if pol else 1, True),
+                    ("v4rhosigmalapl2", 18 if pol else 1, has_lapl),
+                    ("v4rhosigmalapltau", 24 if pol else 1, has_lapl),
+                    ("v4rhosigmatau2", 18 if pol else 1, True),
+                    ("v4rholapl3", 8 if pol else 1, has_lapl),
+                    ("v4rholapl2tau", 12 if pol else 1, has_lapl),
+                    ("v4rholapltau2", 12 if pol else 1, has_lapl),
+                    ("v4rhotau3", 8 if pol else 1, True),
+                    ("v4sigma4", 15 if pol else 1, True),
+                    ("v4sigma3lapl", 20 if pol else 1, has_lapl),
+                    ("v4sigma3tau", 20 if pol else 1, True),
+                    ("v4sigma2lapl2", 18 if pol else 1, has_lapl),
+                    ("v4sigma2lapltau", 24 if pol else 1, has_lapl),
+                    ("v4sigma2tau2", 18 if pol else 1, True),
+                    ("v4sigmalapl3", 12 if pol else 1, has_lapl),
+                    ("v4sigmalapl2tau", 18 if pol else 1, has_lapl),
+                    ("v4sigmalapltau2", 18 if pol else 1, has_lapl),
+                    ("v4sigmatau3", 12 if pol else 1, True),
+                    ("v4lapl4", 5 if pol else 1, has_lapl),
+                    ("v4lapl3tau", 8 if pol else 1, has_lapl),
+                    ("v4lapl2tau2", 9 if pol else 1, has_lapl),
+                    ("v4lapltau3", 8 if pol else 1, has_lapl),
+                    ("v4tau4", 5 if pol else 1, True),
+                ]
+                ptrs4 = []
+                for key, nc, active in specs4:
+                    if active:
+                        arr, ptr = _alloc_out(npts, nc)
+                        ret[key] = arr
+                        ptrs4.append(ptr)
+                    else:
+                        ptrs4.append(_c_double_p())
+                self._lib.xc_mgga_lxc(self._func_ptr, npts, rho_p, sig_p, lapl_p, tau_p, *ptrs4)
         else:
             raise NotImplementedError(f"Unsupported family: {fam}")
 
