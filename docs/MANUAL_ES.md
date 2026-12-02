@@ -30,7 +30,7 @@
 
 ```toml
 [dependencies]
-rustxc = { git = "https://github.com/boleklolek/rustxc.git" }
+rustxc = "0.1"
 ```
 
 *Features* disponibles en Cargo:
@@ -43,7 +43,7 @@ rustxc = { git = "https://github.com/boleklolek/rustxc.git" }
 Para una compilación mínima monohilo usando únicamente `libm`:
 
 ```toml
-rustxc = { git = "https://github.com/boleklolek/rustxc.git", default-features = false }
+rustxc = { version = "0.1", default-features = false }
 ```
 
 ### Compilar la librería compartida (`librustxc.so` / `.dylib` / `.dll`)

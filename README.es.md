@@ -5,6 +5,8 @@
 **Implementación 100 % Pure Rust compatible con LibXC 7.1.2 para Teoría del Funcional de la Densidad (DFT)**
 
 [![CI](https://github.com/boleklolek/rustxc/actions/workflows/ci.yml/badge.svg)](https://github.com/boleklolek/rustxc/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/rustxc.svg)](https://crates.io/crates/rustxc)
+[![docs.rs](https://docs.rs/rustxc/badge.svg)](https://docs.rs/rustxc)
 [![Paridad LibXC](https://img.shields.io/badge/LibXC%207.1.2-712%2F712%20(100%25)-brightgreen)](#cobertura-y-paridad-con-libxc-712)
 [![Pure Rust](https://img.shields.io/badge/100%25-Pure%20Rust-orange)](#auditoría-pure-rust)
 [![Licencia](https://img.shields.io/badge/license-MPL--2.0%20OR%20Apache--2.0-blue)](LICENSE-MPL-2.0)
@@ -90,13 +92,13 @@ Comparativa directa **1 hilo por ABI C** (`xc_*_exc_vxc`) sobre **100,000 puntos
 
 ### Rust
 
-Añade `rustxc` a tu `Cargo.toml`:
+Añade `rustxc` a tu `Cargo.toml` (o ejecuta `cargo add rustxc`):
 
 ```toml
 [dependencies]
-rustxc = { git = "https://github.com/boleklolek/rustxc.git" }
-# Opcional: sin Rayon para compilación mínima
-# rustxc = { git = "https://github.com/boleklolek/rustxc.git", default-features = false }
+rustxc = "0.1"
+# Opcional: sin Rayon para compilación mínima monohilo
+# rustxc = { version = "0.1", default-features = false }
 ```
 
 ```rust

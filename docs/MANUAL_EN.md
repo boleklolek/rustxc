@@ -30,7 +30,7 @@
 
 ```toml
 [dependencies]
-rustxc = { git = "https://github.com/boleklolek/rustxc.git" }
+rustxc = "0.1"
 ```
 
 Available Cargo features:
@@ -43,7 +43,7 @@ Available Cargo features:
 For a minimal single-threaded build with only `libm` as dependency:
 
 ```toml
-rustxc = { git = "https://github.com/boleklolek/rustxc.git", default-features = false }
+rustxc = { version = "0.1", default-features = false }
 ```
 
 ### Building the Shared Library (`librustxc.so` / `.dylib` / `.dll`)

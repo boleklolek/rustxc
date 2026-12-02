@@ -5,6 +5,8 @@
 **A 100% Pure Rust drop-in implementation of LibXC 7.1.2 for Density Functional Theory**
 
 [![CI](https://github.com/boleklolek/rustxc/actions/workflows/ci.yml/badge.svg)](https://github.com/boleklolek/rustxc/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/rustxc.svg)](https://crates.io/crates/rustxc)
+[![docs.rs](https://docs.rs/rustxc/badge.svg)](https://docs.rs/rustxc)
 [![LibXC Parity](https://img.shields.io/badge/LibXC%207.1.2-712%2F712%20(100%25)-brightgreen)](#libxc-712-coverage--parity)
 [![Pure Rust](https://img.shields.io/badge/100%25-Pure%20Rust-orange)](#pure-rust-audit)
 [![License](https://img.shields.io/badge/license-MPL--2.0%20OR%20Apache--2.0-blue)](LICENSE-MPL-2.0)
@@ -90,13 +92,13 @@ Head-to-head **1-thread C ABI** (`xc_*_exc_vxc`) benchmark on **100,000 grid poi
 
 ### Rust
 
-Add `rustxc` to your `Cargo.toml`:
+Add `rustxc` to your `Cargo.toml` (or run `cargo add rustxc`):
 
 ```toml
 [dependencies]
-rustxc = { git = "https://github.com/boleklolek/rustxc.git" }
-# Optional: disable Rayon for minimal footprint
-# rustxc = { git = "https://github.com/boleklolek/rustxc.git", default-features = false }
+rustxc = "0.1"
+# Optional: disable Rayon for minimal single-threaded footprint
+# rustxc = { version = "0.1", default-features = false }
 ```
 
 ```rust
