@@ -47,7 +47,6 @@ impl LdaFunctional for Teter93Xc {
             -num / den
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Zhao, Levy & Parr XC (XC_LDA_XC_ZLP, ID = 43)
@@ -70,7 +69,6 @@ impl LdaFunctional for ZlpXc {
             -xm * (a0 * kk) / (rs * rs)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Tozer and Handy v. FL (XC_LDA_XC_TH_FL, ID = 196)
@@ -98,7 +96,6 @@ impl LdaFunctional for ThFlXc {
             sum / rtot
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Neural network LDA potential from Tozer, Ingamells & Handy (XC_LDA_XC_TIH, ID = 599, vxc-only)
@@ -147,7 +144,6 @@ impl LdaFunctional for TihXc {
             }
         }
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// W20 LDA correlation (XC_LDA_C_W20, ID = 317)
@@ -207,7 +203,6 @@ impl LdaFunctional for W20Correlation {
             }
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Electron-proton correlation functionals: EPC17-1 (328), EPC17-2 (329), EPC18-1 (330), EPC18-2 (331)
@@ -259,7 +254,6 @@ impl LdaFunctional for EpcCorrelation {
             e / rtot
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Paziani, Moroni, Gori-Giorgi & Bachelet 2006 long-range (PMGB06, ID 590)
@@ -412,5 +406,4 @@ impl LdaFunctional for PmgbCorrelation {
             Self::eval_pmgb_dual(rs_3d_dual(rtot), zeta, mu, is_sr)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }

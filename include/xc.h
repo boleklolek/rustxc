@@ -49,6 +49,7 @@ void xc_lda_exc(const xc_func_type *p, size_t np, const double *rho, double *zk)
 void xc_lda_vxc(const xc_func_type *p, size_t np, const double *rho, double *vrho);
 void xc_lda_exc_vxc(const xc_func_type *p, size_t np, const double *rho,
                     double *zk, double *vrho);
+void xc_lda_fxc(const xc_func_type *p, size_t np, const double *rho, double *v2rho2);
 
 /* GGA evaluation */
 void xc_gga_exc(const xc_func_type *p, size_t np, const double *rho,
@@ -57,6 +58,9 @@ void xc_gga_vxc(const xc_func_type *p, size_t np, const double *rho,
                 const double *sigma, double *vrho, double *vsigma);
 void xc_gga_exc_vxc(const xc_func_type *p, size_t np, const double *rho,
                     const double *sigma, double *zk, double *vrho, double *vsigma);
+void xc_gga_fxc(const xc_func_type *p, size_t np, const double *rho,
+                const double *sigma, double *v2rho2, double *v2rhosigma,
+                double *v2sigma2);
 
 /* meta-GGA evaluation */
 void xc_mgga_exc(const xc_func_type *p, size_t np, const double *rho,
@@ -69,6 +73,12 @@ void xc_mgga_exc_vxc(const xc_func_type *p, size_t np, const double *rho,
                      const double *sigma, const double *lapl, const double *tau,
                      double *zk, double *vrho, double *vsigma, double *vlapl,
                      double *vtau);
+void xc_mgga_fxc(const xc_func_type *p, size_t np, const double *rho,
+                 const double *sigma, const double *lapl, const double *tau,
+                 double *v2rho2, double *v2rhosigma, double *v2rholapl,
+                 double *v2rhotau, double *v2sigma2, double *v2sigmalapl,
+                 double *v2sigmatau, double *v2lapl2, double *v2lapltau,
+                 double *v2tau2);
 
 /* Metadata & hybrid/NLC queries */
 int    xc_functional_get_number(const char *name);

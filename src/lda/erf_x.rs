@@ -204,6 +204,4 @@ impl LdaFunctional for ErfLdaExchange {
             }
         }
     }
-
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }

@@ -129,7 +129,6 @@ impl GgaFunctional for N12Exchange {
             sum
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }
 
 /// FT97_A (114) and FT97_B (115) exchange functionals (`gga_x_ft97.c`).
@@ -181,7 +180,6 @@ impl GgaFunctional for Ft97Exchange {
             sum
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }
 
 /// AM05 exchange functional (`gga_x_am05.c`, ID = 120).
@@ -221,7 +219,6 @@ impl GgaFunctional for Am05Exchange {
             Dual::constant(1.0) + om_xx * flaa_m1
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }
 
 /// CAM-S12G (646) and CAM-S12H (647) range-separated hybrid exchange (`hyb_gga_x_cam_s12.c`).
@@ -300,7 +297,6 @@ impl GgaFunctional for CamS12Exchange {
             sum
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }
 
 /// Short-range PBE exchange Goll/Werner/Stoll (`gga_x_pbe_erf_gws.c`, IDs 655, 656).
@@ -355,7 +351,6 @@ impl GgaFunctional for PbeErfGwsExchange {
             sum
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }
 
 /// FD-LB94 (604) and FD-revLB94 (605) functional-derivative LB94 exchange (`gga_x_fd_lb94.c`).
@@ -411,7 +406,6 @@ impl GgaFunctional for FdLb94Exchange {
             Dual::constant(1.0) - p * sum / (csi * X_FACTOR_C)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }
 
 /// LB94 (160) and LBm (182) vxc-only model potentials (`gga_x_lb.c`).
@@ -481,7 +475,6 @@ impl GgaFunctional for LbExchange {
             }
         }
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }
 
 /// 2D GGA exchange functionals: 2D_B86_MGC (124), 2D_B88 (127), 2D_B86 (128), 2D_PBE (129).
@@ -550,5 +543,4 @@ impl GgaFunctional for Gga2dExchange {
             sum
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _sigma: &[f64], _v2rho2: Option<&mut [f64]>, _v2rhosigma: Option<&mut [f64]>, _v2sigma2: Option<&mut [f64]>) {}
 }

@@ -57,7 +57,6 @@ impl LdaFunctional for LdaXScaled {
             rtot.cbrt() * f_z * (-alpha * CX_SLATER)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// 2D Slater exchange (XC_LDA_X_2D, ID = 19)
@@ -90,7 +89,6 @@ impl LdaFunctional for LdaX2d {
             inv_rs * fz_2d * ax
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Lee-Parr Gaussian kinetic (XC_LDA_K_LP, ID = 51) and ZLP kinetic (XC_LDA_K_ZLP, ID = 550)
@@ -137,7 +135,6 @@ impl LdaFunctional for LdaKZp {
             }
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Liu-Parr 1996 correlation & kinetic functionals (IDs 289, 351, 580, 352)
@@ -181,7 +178,6 @@ impl LdaFunctional for LdaLp96 {
             Dual::constant(c[0]) + rr * c[1] + rr * rr * c[2] + (Dual::constant(c[3]) / rtot)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// SLOC and T-SLOC exchange (IDs 692, 337)
@@ -220,7 +216,6 @@ impl LdaFunctional for LdaXSloc {
             rtot.powf(b) * (opz_pow_dual(zeta, b + 1.0) + opz_pow_dual(-zeta, b + 1.0)) * pre
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Relativistic Slater exchange (XC_LDA_X_REL, ID = 532)
@@ -261,7 +256,6 @@ impl LdaFunctional for LdaXRel {
             rtot.cbrt() * f_z * phi * (-CX_SLATER)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Short-range Yukawa LDA exchange (XC_LDA_X_YUKAWA, ID = 641)
@@ -293,7 +287,6 @@ impl LdaFunctional for LdaXYukawa {
             lda_x_yukawa_dual(rtot, zeta, omega)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 #[inline(always)]
@@ -376,5 +369,4 @@ impl LdaFunctional for HybLdaBn05 {
             ex + ec * 3.4602 / (rs * rs - rs * 0.9 + 3.2)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }

@@ -223,15 +223,4 @@ impl GgaFunctional for OpCorrelation {
             }
         }
     }
-
-    fn eval_fxc(
-        &self,
-        _np: usize,
-        _rho: &[f64],
-        _sigma: &[f64],
-        _v2rho2: Option<&mut [f64]>,
-        _v2rhosigma: Option<&mut [f64]>,
-        _v2sigma2: Option<&mut [f64]>,
-    ) {
-    }
 }

@@ -69,7 +69,6 @@ impl LdaFunctional for LdaC2dAmgb {
             amgb_2d_dual(rs_2d_dual(rtot), zeta)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// 2D PRM correlation (XC_LDA_C_2D_PRM, ID = 16)
@@ -99,7 +98,6 @@ impl LdaFunctional for LdaC2dPrm {
             f0 * (PI / (2.0 * q * q))
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// 1D Casula, Sorella & Senatore correlation (XC_LDA_C_1D_CSS, ID = 18)
@@ -131,7 +129,6 @@ impl LdaFunctional for LdaC1dCss {
             }
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// 1D Loos correlation (XC_LDA_C_1D_LOOS, ID = 26)
@@ -161,7 +158,6 @@ impl LdaFunctional for LdaC1dLoos {
             t * t * (omt.powi(3) * c0 + t * omt * omt * c1 + t * t * omt * c2 + t.powi(3) * c3)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// 1D EHWLRG XC functionals (IDs 536, 537, 538)
@@ -184,7 +180,6 @@ impl LdaFunctional for LdaXc1dEhwlrg {
             (Dual::constant(a1) + rtot * a2 + rtot * rtot * a3) * rtot.powf(alpha)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Modified Bessel function I_0(x) for x in [0, 2]
@@ -323,5 +318,4 @@ impl LdaFunctional for LdaX1d {
             sum
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }

@@ -329,21 +329,125 @@ impl GgaFunctional for MixedFunctional {
 
     fn eval_fxc(
         &self,
-        _np: usize,
-        _rho: &[f64],
-        _sigma: &[f64],
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
         mut v2rho2: Option<&mut [f64]>,
         mut v2rhosigma: Option<&mut [f64]>,
         mut v2sigma2: Option<&mut [f64]>,
     ) {
+        let channels = self.spin.channels();
+        let s_channels = self.spin.sigma_channels();
+        let r2_ch = self.spin.v2rho2_channels();
+        let rs_ch = match self.spin {
+            Spin::Unpolarized => 1,
+            Spin::Polarized => 6,
+        };
+        let s2_ch = match self.spin {
+            Spin::Unpolarized => 1,
+            Spin::Polarized => 6,
+        };
+
         if let Some(ref mut r) = v2rho2 {
-            r.fill(0.0);
+            r[..np * r2_ch].fill(0.0);
         }
         if let Some(ref mut rs) = v2rhosigma {
-            rs.fill(0.0);
+            rs[..np * rs_ch].fill(0.0);
         }
         if let Some(ref mut s) = v2sigma2 {
-            s.fill(0.0);
+            s[..np * s2_ch].fill(0.0);
+        }
+
+        let mut buf_r2 = [0.0; 3 * CHUNK_SIZE];
+        let mut buf_rs = [0.0; 6 * CHUNK_SIZE];
+        let mut buf_s2 = [0.0; 6 * CHUNK_SIZE];
+        let dummy_tau = [0.0; 2 * CHUNK_SIZE];
+
+        let mut offset = 0;
+        while offset < np {
+            let chunk_np = (np - offset).min(CHUNK_SIZE);
+            let chunk_rho = &rho[offset * channels..(offset + chunk_np) * channels];
+            let chunk_sigma = &sigma[offset * s_channels..(offset + chunk_np) * s_channels];
+
+            for (weight, comp) in &self.components {
+                let mut has_rs_s2 = false;
+                match comp {
+                    FunctionalInstance::Lda(lda) => {
+                        if v2rho2.is_some() {
+                            lda.eval_fxc(chunk_np, chunk_rho, &mut buf_r2[..chunk_np * r2_ch]);
+                        }
+                    }
+                    FunctionalInstance::Gga(gga) => {
+                        has_rs_s2 = true;
+                        let opt_r2 = if v2rho2.is_some() {
+                            Some(&mut buf_r2[..chunk_np * r2_ch])
+                        } else {
+                            None
+                        };
+                        let opt_rs = if v2rhosigma.is_some() {
+                            Some(&mut buf_rs[..chunk_np * rs_ch])
+                        } else {
+                            None
+                        };
+                        let opt_s2 = if v2sigma2.is_some() {
+                            Some(&mut buf_s2[..chunk_np * s2_ch])
+                        } else {
+                            None
+                        };
+                        gga.eval_fxc(chunk_np, chunk_rho, chunk_sigma, opt_r2, opt_rs, opt_s2);
+                    }
+                    FunctionalInstance::Mgga(mgga) => {
+                        has_rs_s2 = true;
+                        let opt_r2 = if v2rho2.is_some() {
+                            Some(&mut buf_r2[..chunk_np * r2_ch])
+                        } else {
+                            None
+                        };
+                        let opt_rs = if v2rhosigma.is_some() {
+                            Some(&mut buf_rs[..chunk_np * rs_ch])
+                        } else {
+                            None
+                        };
+                        let opt_s2 = if v2sigma2.is_some() {
+                            Some(&mut buf_s2[..chunk_np * s2_ch])
+                        } else {
+                            None
+                        };
+                        mgga.eval_fxc(
+                            chunk_np,
+                            chunk_rho,
+                            chunk_sigma,
+                            None,
+                            &dummy_tau[..chunk_np * channels],
+                            crate::traits::MggaFxcOut {
+                                v2rho2: opt_r2,
+                                v2rhosigma: opt_rs,
+                                v2sigma2: opt_s2,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+
+                if let Some(ref mut out) = v2rho2 {
+                    for i in 0..chunk_np * r2_ch {
+                        out[offset * r2_ch + i] += weight * buf_r2[i];
+                    }
+                }
+                if has_rs_s2 {
+                    if let Some(ref mut out) = v2rhosigma {
+                        for i in 0..chunk_np * rs_ch {
+                            out[offset * rs_ch + i] += weight * buf_rs[i];
+                        }
+                    }
+                    if let Some(ref mut out) = v2sigma2 {
+                        for i in 0..chunk_np * s2_ch {
+                            out[offset * s2_ch + i] += weight * buf_s2[i];
+                        }
+                    }
+                }
+            }
+            offset += chunk_np;
         }
     }
 }

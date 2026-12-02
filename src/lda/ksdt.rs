@@ -167,5 +167,4 @@ impl LdaFunctional for KsdtXc {
             f0 * (Dual::constant(1.0) - phi) + f1 * phi
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }

@@ -7,6 +7,7 @@ pub mod autodiff;
 pub mod catalog_generated;
 pub mod constants;
 pub mod ffi;
+pub mod fxc;
 pub mod gga;
 pub mod hyb_nlc_generated;
 pub mod lda;

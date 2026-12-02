@@ -155,8 +155,4 @@ impl LdaFunctional for ThomasFermiKinetic {
             }
         }
     }
-
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {
-        unimplemented!("Thomas-Fermi fxc not yet implemented");
-    }
 }

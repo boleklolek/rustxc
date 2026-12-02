@@ -13,8 +13,9 @@
 //! - G. Ortiz and P. Ballone, Phys. Rev. B 50, 1391 (1994)
 //! - M. Ruggeri, P. López Ríos, and A. Alavi, Phys. Rev. B 98, 161105 (2018)
 
+use crate::autodiff::Dual2;
 use crate::catalog_generated::lookup_info_by_id;
-use crate::constants::{MIN_DENSITY, rs};
+use crate::constants::{MIN_DENSITY, RS_FACTOR, rs};
 use crate::traits::{Functional, LdaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -469,7 +470,76 @@ impl LdaFunctional for Pw92Correlation {
         }
     }
 
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {
-        unimplemented!("PW92 fxc (2nd derivatives) not yet implemented");
+    fn eval_fxc(&self, np: usize, rho: &[f64], v2rho2: &mut [f64]) {
+        #[inline(always)]
+        fn g_pw92_d2<const N: usize>(rs: Dual2<N>, p: &Pw92ComponentParams) -> Dual2<N> {
+            let rsh = rs.sqrt();
+            let q0 = -2.0 * p.a * (1.0 + p.alpha1 * rs);
+            let q1 = 2.0
+                * p.a
+                * rsh
+                * (p.beta1 + rsh * (p.beta2 + rsh * (p.beta3 + p.beta4 * rs.powf(p.pp - 0.5))));
+            q0 * (1.0 / q1).ln_1p()
+        }
+
+        let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+        let c0 = 1.0 / self.params.fz20;
+
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        v2rho2[i] = 0.0;
+                        continue;
+                    }
+                    let rv = Dual2::<1>::var(r, 0);
+                    let rs_d = Dual2::constant(RS_FACTOR) / rv.cbrt();
+                    let e = rv * g_pw92_d2(rs_d, &self.params.para);
+                    v2rho2[i] = e.hes[0][0];
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    let rtot = ra + rb;
+                    if rtot <= MIN_DENSITY {
+                        v2rho2[3 * i] = 0.0;
+                        v2rho2[3 * i + 1] = 0.0;
+                        v2rho2[3 * i + 2] = 0.0;
+                        continue;
+                    }
+                    let rav = Dual2::<2>::var(ra, 0);
+                    let rbv = Dual2::<2>::var(rb, 1);
+                    let rv = rav + rbv;
+                    let rs_d = Dual2::constant(RS_FACTOR) / rv.cbrt();
+                    let zeta = (rav - rbv) / rv;
+
+                    let ec0 = g_pw92_d2(rs_d, &self.params.para);
+                    let ec1 = g_pw92_d2(rs_d, &self.params.ferro);
+                    let ac = -g_pw92_d2(rs_d, &self.params.alpha);
+
+                    let opz = if 1.0 + zeta.val <= 1e-15 {
+                        Dual2::constant(0.0)
+                    } else {
+                        (Dual2::constant(1.0) + zeta).powf(4.0 / 3.0)
+                    };
+                    let omz = if 1.0 - zeta.val <= 1e-15 {
+                        Dual2::constant(0.0)
+                    } else {
+                        (Dual2::constant(1.0) - zeta).powf(4.0 / 3.0)
+                    };
+                    let fz = (opz + omz - 2.0) / fz_denom;
+                    let z4 = zeta.powi(4);
+                    let ec = ec0 + ac * c0 * fz * (1.0 - z4) + (ec1 - ec0) * fz * z4;
+                    let e = rv * ec;
+
+                    v2rho2[3 * i] = e.hes[0][0];
+                    v2rho2[3 * i + 1] = e.hes[0][1];
+                    v2rho2[3 * i + 2] = e.hes[1][1];
+                }
+            }
+        }
     }
 }

@@ -316,17 +316,6 @@ impl GgaFunctional for GgaKinetic {
             eval_fk_s2(kind, s2)
         });
     }
-
-    fn eval_fxc(
-        &self,
-        _np: usize,
-        _rho: &[f64],
-        _sigma: &[f64],
-        _v2rho2: Option<&mut [f64]>,
-        _v2rhosigma: Option<&mut [f64]>,
-        _v2sigma2: Option<&mut [f64]>,
-    ) {
-    }
 }
 
 /// GDS08 / GHDS10 / GHDS10R / TKVLN kinetic energy functionals (`gga_k_gds08.c`, IDs 591..594).
@@ -426,16 +415,5 @@ impl GgaFunctional for Gds08Kinetic {
                 }
             }
         }
-    }
-
-    fn eval_fxc(
-        &self,
-        _np: usize,
-        _rho: &[f64],
-        _sigma: &[f64],
-        _v2rho2: Option<&mut [f64]>,
-        _v2rhosigma: Option<&mut [f64]>,
-        _v2sigma2: Option<&mut [f64]>,
-    ) {
     }
 }

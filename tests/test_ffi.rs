@@ -213,3 +213,69 @@ fn test_c_abi_atomic_hybrids_and_vxc_only_getters() {
         xc_func_free(p);
     }
 }
+
+#[test]
+fn test_c_abi_fxc_lda_gga_mgga() {
+    unsafe {
+        let p = xc_func_alloc();
+
+        // LDA PW92 (12), polarized: analytical Dual2<2>
+        assert_eq!(xc_func_init(p, 12, XC_POLARIZED), 0);
+        let rho = [0.35_f64, 0.20];
+        let mut v2r2 = [0.0_f64; 3];
+        xc_lda_fxc(p, 1, rho.as_ptr(), v2r2.as_mut_ptr());
+        assert!(v2r2.iter().all(|v| v.is_finite() && *v != 0.0));
+        xc_func_end(p);
+
+        // GGA B3LYP (402), polarized: mixed analytical + FD
+        assert_eq!(xc_func_init(p, 402, XC_POLARIZED), 0);
+        let sigma = [0.25_f64, 0.05, 0.15];
+        let mut v2r2_g = [0.0_f64; 3];
+        let mut v2rs_g = [0.0_f64; 6];
+        let mut v2s2_g = [0.0_f64; 6];
+        xc_gga_fxc(
+            p,
+            1,
+            rho.as_ptr(),
+            sigma.as_ptr(),
+            v2r2_g.as_mut_ptr(),
+            v2rs_g.as_mut_ptr(),
+            v2s2_g.as_mut_ptr(),
+        );
+        assert!(v2r2_g.iter().all(|v| v.is_finite() && *v != 0.0));
+        assert!(v2rs_g.iter().all(|v| v.is_finite()));
+        assert!(v2s2_g.iter().all(|v| v.is_finite()));
+        xc_func_end(p);
+
+        // MGGA SCAN_X (263), unpolarized
+        assert_eq!(xc_func_init(p, 263, XC_UNPOLARIZED), 0);
+        let r_u = [0.4_f64];
+        let s_u = [0.15_f64];
+        let t_u = [0.5_f64];
+        let (mut r2, mut rs, mut rt, mut s2, mut st, mut t2) =
+            ([0.0], [0.0], [0.0], [0.0], [0.0], [0.0]);
+        xc_mgga_fxc(
+            p,
+            1,
+            r_u.as_ptr(),
+            s_u.as_ptr(),
+            std::ptr::null(),
+            t_u.as_ptr(),
+            r2.as_mut_ptr(),
+            rs.as_mut_ptr(),
+            std::ptr::null_mut(),
+            rt.as_mut_ptr(),
+            s2.as_mut_ptr(),
+            std::ptr::null_mut(),
+            st.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            t2.as_mut_ptr(),
+        );
+        for v in [r2[0], rs[0], rt[0], s2[0], st[0], t2[0]] {
+            assert!(v.is_finite() && v != 0.0);
+        }
+        xc_func_end(p);
+        xc_func_free(p);
+    }
+}

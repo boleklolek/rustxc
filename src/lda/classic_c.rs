@@ -69,7 +69,6 @@ impl LdaFunctional for WignerCorrelation {
             (Dual::constant(1.0) - zeta * zeta) * a / (rs + b)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// RPA (ID 3), Gombas (ID 24), GK72 (ID 578)
@@ -124,7 +123,6 @@ impl LdaFunctional for SimpleLdaCorrelation {
             }
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// RPAF (Rosado, Benites, Manousakis 2024, XC_LDA_C_RPAF, ID = 353)
@@ -199,7 +197,6 @@ impl LdaFunctional for RpafCorrelation {
             (eps_r + eps_2b) * 0.5
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Hedin-Lundqvist (4), Gunnarsson-Lundqvist (5), von Barth-Hedin (17)
@@ -266,7 +263,6 @@ impl LdaFunctional for HlCorrelation {
             }
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Proynov-Salahub Modified LSD ML1 (22) and ML2 (23)
@@ -309,7 +305,6 @@ impl LdaFunctional for Ml1Correlation {
             rtot * omz2 * q_val * 0.25
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }
 
 /// Chachiyo / Karasiev correlation family (287, 307, 579, 308)
@@ -389,5 +384,4 @@ impl LdaFunctional for ChachiyoCorrelation {
             e0 + (e1 - e0) * spin_f
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }

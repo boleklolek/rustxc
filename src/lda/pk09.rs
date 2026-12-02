@@ -177,5 +177,4 @@ impl LdaFunctional for Pk09Correlation {
             rtot * (ec_opp + ec_par)
         });
     }
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {}
 }

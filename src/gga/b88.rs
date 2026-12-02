@@ -3,8 +3,11 @@
 //! References:
 //! - A. D. Becke, Phys. Rev. A 38, 3098 (1988)
 
+use crate::autodiff::Dual2;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::{CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD, TWO_CBRT};
+use crate::constants::{
+    CX_SLATER, FOUR_THIRDS, MIN_DENSITY, MIN_GRADIENT, ONE_THIRD, TWO_CBRT, X_FACTOR_C,
+};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
 
@@ -226,13 +229,81 @@ impl GgaFunctional for Becke88Exchange {
 
     fn eval_fxc(
         &self,
-        _np: usize,
-        _rho: &[f64],
-        _sigma: &[f64],
-        _v2rho2: Option<&mut [f64]>,
-        _v2rhosigma: Option<&mut [f64]>,
-        _v2sigma2: Option<&mut [f64]>,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        mut v2rho2: Option<&mut [f64]>,
+        mut v2rhosigma: Option<&mut [f64]>,
+        mut v2sigma2: Option<&mut [f64]>,
     ) {
-        unimplemented!("B88 fxc not yet implemented");
+        let eval_chan = |r_s: f64, s_s: f64| -> Dual2<2> {
+            if r_s <= MIN_DENSITY {
+                return Dual2::constant(0.0);
+            }
+            let r = Dual2::<2>::var(r_s, 0);
+            let s = Dual2::<2>::var(s_s.max(0.0), 1);
+            let r43 = r.powf(4.0 / 3.0);
+            let e_lda = -X_FACTOR_C * r43;
+            if s_s <= MIN_GRADIENT {
+                return e_lda;
+            }
+            let x = s.sqrt() / r43;
+            let d = 1.0 + (self.gamma * self.beta) * x * x.asinh();
+            let g = (x * x) / d;
+            e_lda - self.beta * r43 * g
+        };
+
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        if let Some(ref mut v) = v2rho2 { v[i] = 0.0; }
+                        if let Some(ref mut v) = v2rhosigma { v[i] = 0.0; }
+                        if let Some(ref mut v) = v2sigma2 { v[i] = 0.0; }
+                        continue;
+                    }
+                    let e = eval_chan(0.5 * r, 0.25 * sigma[i]);
+                    if let Some(ref mut v) = v2rho2 { v[i] = 0.5 * e.hes[0][0]; }
+                    if let Some(ref mut v) = v2rhosigma { v[i] = 0.25 * e.hes[0][1]; }
+                    if let Some(ref mut v) = v2sigma2 { v[i] = 0.125 * e.hes[1][1]; }
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    if ra + rb <= MIN_DENSITY {
+                        if let Some(ref mut v) = v2rho2 { v[3 * i..3 * i + 3].fill(0.0); }
+                        if let Some(ref mut v) = v2rhosigma { v[6 * i..6 * i + 6].fill(0.0); }
+                        if let Some(ref mut v) = v2sigma2 { v[6 * i..6 * i + 6].fill(0.0); }
+                        continue;
+                    }
+                    let ea = eval_chan(ra, sigma[3 * i]);
+                    let eb = eval_chan(rb, sigma[3 * i + 2]);
+                    if let Some(ref mut v) = v2rho2 {
+                        v[3 * i] = ea.hes[0][0];
+                        v[3 * i + 1] = 0.0;
+                        v[3 * i + 2] = eb.hes[0][0];
+                    }
+                    if let Some(ref mut v) = v2rhosigma {
+                        v[6 * i] = ea.hes[0][1];
+                        v[6 * i + 1] = 0.0;
+                        v[6 * i + 2] = 0.0;
+                        v[6 * i + 3] = 0.0;
+                        v[6 * i + 4] = 0.0;
+                        v[6 * i + 5] = eb.hes[0][1];
+                    }
+                    if let Some(ref mut v) = v2sigma2 {
+                        v[6 * i] = ea.hes[1][1];
+                        v[6 * i + 1] = 0.0;
+                        v[6 * i + 2] = 0.0;
+                        v[6 * i + 3] = 0.0;
+                        v[6 * i + 4] = 0.0;
+                        v[6 * i + 5] = eb.hes[1][1];
+                    }
+                }
+            }
+        }
     }
 }

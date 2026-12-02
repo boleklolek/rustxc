@@ -206,8 +206,4 @@ impl LdaFunctional for VwnCorrelation {
             }
         });
     }
-
-    fn eval_fxc(&self, _np: usize, _rho: &[f64], _v2rho2: &mut [f64]) {
-        unimplemented!("VWN fxc not yet implemented");
-    }
 }

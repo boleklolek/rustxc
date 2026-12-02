@@ -39,7 +39,9 @@ pub trait LdaFunctional: Functional {
     /// - `v2rho2`: output slice:
     ///   - If `Spin::Unpolarized`: length `np` ($v_{2\rho\rho}$).
     ///   - If `Spin::Polarized`: length `3 * np` ($v_{2\rho_\alpha\rho_\alpha}, v_{2\rho_\alpha\rho_\beta}, v_{2\rho_\beta\rho_\beta}$).
-    fn eval_fxc(&self, np: usize, rho: &[f64], v2rho2: &mut [f64]);
+    fn eval_fxc(&self, np: usize, rho: &[f64], v2rho2: &mut [f64]) {
+        crate::fxc::lda_fxc_fd(self, np, rho, v2rho2);
+    }
 }
 
 /// Generalized Gradient Approximation (GGA) functional evaluation trait
@@ -75,7 +77,36 @@ pub trait GgaFunctional: Functional {
         v2rho2: Option<&mut [f64]>,
         v2rhosigma: Option<&mut [f64]>,
         v2sigma2: Option<&mut [f64]>,
-    );
+    ) {
+        crate::fxc::gga_fxc_fd(self, np, rho, sigma, v2rho2, v2rhosigma, v2sigma2);
+    }
+}
+
+/// Optional output buffers for Meta-GGA second derivatives (`eval_fxc`).
+///
+/// Buffer lengths per grid point (`Unpolarized` / `Polarized`):
+/// - `v2rho2`: 1 / 3 (`aa, ab, bb`)
+/// - `v2rhosigma`: 1 / 6 (`a_aa, a_ab, a_bb, b_aa, b_ab, b_bb`)
+/// - `v2rholapl`: 1 / 4 (`a_a, a_b, b_a, b_b`)
+/// - `v2rhotau`: 1 / 4 (`a_a, a_b, b_a, b_b`)
+/// - `v2sigma2`: 1 / 6 (`aa_aa, aa_ab, aa_bb, ab_ab, ab_bb, bb_bb`)
+/// - `v2sigmalapl`: 1 / 6 (`aa_a, aa_b, ab_a, ab_b, bb_a, bb_b`)
+/// - `v2sigmatau`: 1 / 6 (`aa_a, aa_b, ab_a, ab_b, bb_a, bb_b`)
+/// - `v2lapl2`: 1 / 3 (`aa, ab, bb`)
+/// - `v2lapltau`: 1 / 4 (`a_a, a_b, b_a, b_b`)
+/// - `v2tau2`: 1 / 3 (`aa, ab, bb`)
+#[derive(Default)]
+pub struct MggaFxcOut<'a> {
+    pub v2rho2: Option<&'a mut [f64]>,
+    pub v2rhosigma: Option<&'a mut [f64]>,
+    pub v2rholapl: Option<&'a mut [f64]>,
+    pub v2rhotau: Option<&'a mut [f64]>,
+    pub v2sigma2: Option<&'a mut [f64]>,
+    pub v2sigmalapl: Option<&'a mut [f64]>,
+    pub v2sigmatau: Option<&'a mut [f64]>,
+    pub v2lapl2: Option<&'a mut [f64]>,
+    pub v2lapltau: Option<&'a mut [f64]>,
+    pub v2tau2: Option<&'a mut [f64]>,
 }
 
 /// Meta-Generalized Gradient Approximation (meta-GGA) functional evaluation trait
@@ -98,6 +129,7 @@ pub trait MggaFunctional: Functional {
     );
 
     /// Evaluates energy density $\epsilon$ and 1st derivatives $v_\rho, v_\sigma, v_{\text{lapl}}, v_\tau$.
+    #[allow(clippy::too_many_arguments)]
     fn eval_exc_vxc(
         &self,
         np: usize,
@@ -111,4 +143,17 @@ pub trait MggaFunctional: Functional {
         vlapl: Option<&mut [f64]>,
         vtau: Option<&mut [f64]>,
     );
+
+    /// Evaluates 2nd derivatives (`v2rho2`, `v2rhosigma`, ..., `v2tau2`).
+    fn eval_fxc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        lapl: Option<&[f64]>,
+        tau: &[f64],
+        out: MggaFxcOut<'_>,
+    ) {
+        crate::fxc::mgga_fxc_fd(self, np, rho, sigma, lapl, tau, out);
+    }
 }
