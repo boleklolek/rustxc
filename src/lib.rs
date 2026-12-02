@@ -5,6 +5,7 @@
 
 pub mod autodiff;
 pub mod catalog_generated;
+pub mod common;
 pub mod constants;
 pub mod ext_params_generated;
 pub mod ffi;

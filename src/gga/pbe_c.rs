@@ -5,8 +5,10 @@
 
 use std::f64::consts::PI;
 
+use crate::autodiff::Dual2;
 use crate::catalog_generated::{ids, lookup_info_by_id};
-use crate::constants::{MIN_DENSITY, MIN_GRADIENT};
+use crate::constants::{MIN_DENSITY, MIN_GRADIENT, RS_FACTOR};
+use crate::lda::pw92::{Pw92ComponentParams, PARAMS_PW_MOD};
 use crate::lda::Pw92Correlation;
 use crate::traits::{Functional, GgaFunctional, LdaFunctional};
 use crate::types::{DerivativeFlags, Family, FunctionalInfo, Kind, Spin};
@@ -378,6 +380,134 @@ impl GgaFunctional for PbeCorrelation {
                 }
             }
             offset += len;
+        }
+    }
+
+    fn eval_fxc(
+        &self,
+        np: usize,
+        rho: &[f64],
+        sigma: &[f64],
+        mut v2rho2: Option<&mut [f64]>,
+        mut v2rhosigma: Option<&mut [f64]>,
+        mut v2sigma2: Option<&mut [f64]>,
+    ) {
+        #[inline(always)]
+        fn g_pw92_d2<const N: usize>(rs: Dual2<N>, p: &Pw92ComponentParams) -> Dual2<N> {
+            let rsh = rs.sqrt();
+            let q0 = -2.0 * p.a * (1.0 + p.alpha1 * rs);
+            let q1 = 2.0 * p.a * rsh * (p.beta1 + rsh * (p.beta2 + rsh * (p.beta3 + p.beta4 * rsh)));
+            q0 * (1.0 / q1).ln_1p()
+        }
+
+        let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+        let fpp0 = 4.0 / (9.0 * (2.0_f64.cbrt() - 1.0));
+        let ts2 = self.tscale * self.tscale;
+
+        let eval_eps_d2 = |rtot: Dual2<3>, zeta: Dual2<3>, stot: Dual2<3>, unpol: bool| -> Dual2<3> {
+            let rs = Dual2::constant(RS_FACTOR) / rtot.cbrt();
+            let ec_lda = if unpol {
+                g_pw92_d2(rs, &PARAMS_PW_MOD.para)
+            } else {
+                let ec0 = g_pw92_d2(rs, &PARAMS_PW_MOD.para);
+                let ec1 = g_pw92_d2(rs, &PARAMS_PW_MOD.ferro);
+                let ac = -g_pw92_d2(rs, &PARAMS_PW_MOD.alpha);
+                let opz = if 1.0 + zeta.val <= 1e-15 { Dual2::constant(0.0) } else { (1.0 + zeta).powf(4.0 / 3.0) };
+                let omz = if 1.0 - zeta.val <= 1e-15 { Dual2::constant(0.0) } else { (1.0 - zeta).powf(4.0 / 3.0) };
+                let fz = (opz + omz - 2.0) / fz_denom;
+                let z4 = zeta.powi(4);
+                ec0 + ac * (fz / fpp0) * (1.0 - z4) + (ec1 - ec0) * fz * z4
+            };
+            if stot.val <= MIN_GRADIENT {
+                return ec_lda;
+            }
+            let phi = if unpol {
+                Dual2::constant(1.0)
+            } else {
+                let opz = if 1.0 + zeta.val <= 1e-15 { Dual2::constant(0.0) } else { (1.0 + zeta).powf(2.0 / 3.0) };
+                let omz = if 1.0 - zeta.val <= 1e-15 { Dual2::constant(0.0) } else { (1.0 - zeta).powf(2.0 / 3.0) };
+                (opz + omz) * 0.5
+            };
+            let phi3 = phi * phi * phi;
+            let kf = (rtot * (3.0 * PI * PI)).cbrt();
+            let ks2 = kf * (4.0 / PI);
+            let t2 = stot * ts2 / (4.0 * phi * phi * ks2 * rtot * rtot);
+            let u = -ec_lda / (self.gamma * phi3);
+            let exp_u_m1 = u.expm1();
+            let a = if exp_u_m1.val.abs() > 1e-30 {
+                (self.beta / self.gamma) / exp_u_m1
+            } else {
+                Dual2::constant(0.0)
+            };
+            let at2 = a * t2;
+            let g = (1.0 + self.bb * at2) / (1.0 + at2 + self.bb * at2 * at2);
+            let w = (self.beta / self.gamma) * t2 * g;
+            ec_lda + self.gamma * phi3 * w.ln_1p()
+        };
+
+        match self.spin {
+            Spin::Unpolarized => {
+                for i in 0..np {
+                    let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        if let Some(ref mut v) = v2rho2 { v[i] = 0.0; }
+                        if let Some(ref mut v) = v2rhosigma { v[i] = 0.0; }
+                        if let Some(ref mut v) = v2sigma2 { v[i] = 0.0; }
+                        continue;
+                    }
+                    let rv = Dual2::<3>::var(r, 0);
+                    let sv = Dual2::<3>::var(sigma[i].max(0.0), 1);
+                    let e = rv * eval_eps_d2(rv, Dual2::constant(0.0), sv, true);
+                    if let Some(ref mut v) = v2rho2 { v[i] = e.hes[0][0]; }
+                    if let Some(ref mut v) = v2rhosigma { v[i] = e.hes[0][1]; }
+                    if let Some(ref mut v) = v2sigma2 { v[i] = e.hes[1][1]; }
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i].max(0.0);
+                    let rb = rho[2 * i + 1].max(0.0);
+                    let rtot = ra + rb;
+                    if rtot <= MIN_DENSITY {
+                        if let Some(ref mut v) = v2rho2 { v[3 * i..3 * i + 3].fill(0.0); }
+                        if let Some(ref mut v) = v2rhosigma { v[6 * i..6 * i + 6].fill(0.0); }
+                        if let Some(ref mut v) = v2sigma2 { v[6 * i..6 * i + 6].fill(0.0); }
+                        continue;
+                    }
+                    let stot = (sigma[3 * i] + 2.0 * sigma[3 * i + 1] + sigma[3 * i + 2]).max(0.0);
+                    let rav = Dual2::<3>::var(ra, 0);
+                    let rbv = Dual2::<3>::var(rb, 1);
+                    let sv = Dual2::<3>::var(stot, 2);
+                    let rv = rav + rbv;
+                    let zeta = (rav - rbv) / rv;
+                    let e = rv * eval_eps_d2(rv, zeta, sv, false);
+
+                    if let Some(ref mut v) = v2rho2 {
+                        v[3 * i] = e.hes[0][0];
+                        v[3 * i + 1] = e.hes[0][1];
+                        v[3 * i + 2] = e.hes[1][1];
+                    }
+                    if let Some(ref mut v) = v2rhosigma {
+                        let a_s = e.hes[0][2];
+                        let b_s = e.hes[1][2];
+                        v[6 * i] = a_s;
+                        v[6 * i + 1] = 2.0 * a_s;
+                        v[6 * i + 2] = a_s;
+                        v[6 * i + 3] = b_s;
+                        v[6 * i + 4] = 2.0 * b_s;
+                        v[6 * i + 5] = b_s;
+                    }
+                    if let Some(ref mut v) = v2sigma2 {
+                        let ss = e.hes[2][2];
+                        v[6 * i] = ss;
+                        v[6 * i + 1] = 2.0 * ss;
+                        v[6 * i + 2] = ss;
+                        v[6 * i + 3] = 4.0 * ss;
+                        v[6 * i + 4] = 2.0 * ss;
+                        v[6 * i + 5] = ss;
+                    }
+                }
+            }
         }
     }
 }

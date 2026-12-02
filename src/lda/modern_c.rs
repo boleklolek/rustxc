@@ -390,6 +390,109 @@ impl PmgbCorrelation {
             (lr_non_pw + pw_part) / den
         }
     }
+
+    #[inline(always)]
+    pub(crate) fn eval_pmgb_dv<const N: usize>(
+        rs: crate::autodiff::DualVec<N>,
+        zeta: crate::autodiff::DualVec<N>,
+        mu: f64,
+        is_sr: bool,
+    ) -> crate::autodiff::DualVec<N> {
+        use crate::autodiff::DualVec;
+        use crate::common::{opz_pow_dv, pw92_mod_dv, pw92_std_dv};
+        let alpha = (4.0 / (9.0 * PI)).cbrt();
+        let g0_ahd = -alpha * (PI * PI + 6.0 * 2.0_f64.ln() - 3.0) / (5.0 * PI);
+        let g0_dd = 0.7524;
+        let g0_b = -2.0 * g0_ahd - g0_dd;
+        let qa = 5.84605;
+        let qc = 3.91744;
+        let qd = 3.44851;
+        let qb = qd - 3.0 * PI * alpha / (4.0 * 2.0_f64.ln() - 4.0);
+
+        let rs2 = rs * rs;
+        let rs3 = rs2 * rs;
+        let f_pw = if is_sr {
+            pw92_std_dv(rs, zeta)
+        } else {
+            pw92_mod_dv(rs, zeta)
+        };
+
+        let g0_lin = if is_sr { 0.0207 } else { -g0_b };
+        let g0_poly = rs * g0_lin + rs2 * 0.08193 - rs3 * 0.01277 + rs2 * rs2 * 0.001859;
+        let g0 = (g0_poly + 1.0) * (-rs * g0_dd).exp() * 0.5;
+        let omz2 = DualVec::constant(1.0) - zeta * zeta;
+        let g0_m_half = if is_sr {
+            (g0_poly + (g0_poly + 1.0) * (-rs * g0_dd).expm1()) * 0.5
+        } else {
+            g0 - omz2 * 0.5
+        };
+
+        let phi2 = (opz_pow_dv(zeta, 2.0 / 3.0) + opz_pow_dv(-zeta, 2.0 / 3.0)) * 0.5;
+        let phi8 = (opz_pow_dv(zeta, 8.0 / 3.0) + opz_pow_dv(-zeta, 8.0 / 3.0)) * 0.5;
+
+        let x = rs.sqrt() * mu / phi2;
+        let q_den = x * qa + x * x * qd + 1.0;
+        let q_diff = x * x * (qb - qd) + x.powi(3) * qc;
+        let q_val = (q_diff / q_den).ln_1p() * ((2.0 * 2.0_f64.ln() - 2.0) / (PI * PI));
+
+        let gpp1 = |r_s: DualVec<N>| -> DualVec<N> {
+            (DualVec::constant(2.0_f64.powf(5.0 / 3.0) / (5.0 * alpha * alpha)) / (r_s * r_s))
+                * (DualVec::constant(1.0) - r_s * 0.02267)
+                / (DualVec::constant(1.0) + r_s * 0.4319 + r_s * r_s * 0.04)
+        };
+
+        let d2 = (rs * (-0.388) + rs2 * 0.676) * (-rs * 0.547).exp() / rs2;
+        let d3 = (rs * (-4.95) + rs2) * (-rs * 0.31).exp() / rs3;
+
+        let t_up = if 1.0 + zeta.val <= 1e-15 {
+            DualVec::constant(0.0)
+        } else {
+            let opz = zeta + 1.0;
+            (opz * opz * 0.25) * gpp1(rs * (DualVec::constant(2.0) / opz).cbrt())
+        };
+        let t_dn = if 1.0 - zeta.val <= 1e-15 {
+            DualVec::constant(0.0)
+        } else {
+            let omz = DualVec::constant(1.0) - zeta;
+            (omz * omz * 0.25) * gpp1(rs * (DualVec::constant(2.0) / omz).cbrt())
+        };
+
+        let cc4 = t_up + t_dn + omz2 * d2 - phi8 / (rs2 * (5.0 * alpha * alpha));
+        let cc5 = t_up + t_dn + omz2 * d3;
+
+        let s2pi = (2.0 * PI).sqrt();
+        let c2 = omz2 * g0_m_half * (-3.0 / 8.0) / rs3;
+        let c3 = omz2 * g0 * (-1.0 / s2pi) / rs3;
+        let c4 = cc4 * (-9.0 / 64.0) / rs3;
+        let c5 = cc5 * (-9.0 / (40.0 * s2pi)) / rs3;
+
+        let b0 = rs * 0.784949;
+        let b0_2 = b0 * b0;
+        let b0_4 = b0_2 * b0_2;
+        let b0_6 = b0_4 * b0_2;
+        let b0_8 = b0_4 * b0_4;
+
+        let a1 = b0_6 * c3 * 4.0 + b0_8 * c5;
+        let a2c = b0_6 * c2 * 4.0 + b0_8 * c4;
+        let a3 = b0_8 * c3;
+        let a4c = b0_8 * c2;
+
+        let mu2 = mu * mu;
+        let mu3 = mu2 * mu;
+        let mu4 = mu2 * mu2;
+        let mu5 = mu4 * mu;
+        let mu6 = mu4 * mu2;
+        let mu8 = mu4 * mu4;
+        let den = (b0_2 * mu2 + 1.0).powi(4);
+
+        let lr_non_pw = phi2.powi(3) * q_val + a1 * mu3 + a2c * mu4 + a3 * mu5 + a4c * mu6;
+        if is_sr {
+            (f_pw * (b0_2 * mu2 * 4.0 + 1.0) - lr_non_pw) / den
+        } else {
+            let pw_part = f_pw * (b0_4 * mu4 * 6.0 + b0_6 * mu6 * 4.0 + b0_8 * mu8);
+            (lr_non_pw + pw_part) / den
+        }
+    }
 }
 
 impl Functional for PmgbCorrelation {

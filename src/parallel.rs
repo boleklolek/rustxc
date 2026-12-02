@@ -6,6 +6,7 @@
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
+#[cfg(feature = "parallel")]
 use crate::traits::{GgaFunctional, LdaFunctional, MggaFunctional};
 
 /// Chunk size for parallel grid batching (optimized for L1/L2 cache locality)
@@ -265,4 +266,133 @@ pub fn par_eval_mgga_exc_vxc<F: MggaFunctional + ?Sized>(
     }
 
     func.eval_exc_vxc(np, rho, sigma, lapl, tau, zk, vrho, vsigma, vlapl, vtau);
+}
+
+/// Parallel evaluation of LDA 2nd derivatives (`v2rho2`).
+#[cfg(feature = "parallel")]
+pub fn par_eval_lda_fxc<F: LdaFunctional + ?Sized>(
+    func: &F,
+    np: usize,
+    rho: &[f64],
+    v2rho2: &mut [f64],
+) {
+    let ch = func.spin().channels();
+    let r2_ch = func.spin().v2rho2_channels();
+    assert!(rho.len() >= np * ch, "rho slice too small");
+    assert!(v2rho2.len() >= np * r2_ch, "v2rho2 slice too small");
+    if np < DEFAULT_CHUNK_SIZE {
+        func.eval_fxc(np, rho, v2rho2);
+        return;
+    }
+    v2rho2[..np * r2_ch]
+        .par_chunks_mut(DEFAULT_CHUNK_SIZE * r2_ch)
+        .zip(rho[..np * ch].par_chunks(DEFAULT_CHUNK_SIZE * ch))
+        .for_each(|(out_c, rho_c)| {
+            func.eval_fxc(rho_c.len() / ch, rho_c, out_c);
+        });
+}
+
+/// Parallel evaluation of GGA 2nd derivatives (`v2rho2`, `v2rhosigma`, `v2sigma2`).
+#[cfg(feature = "parallel")]
+pub fn par_eval_gga_fxc<F: GgaFunctional + ?Sized>(
+    func: &F,
+    np: usize,
+    rho: &[f64],
+    sigma: &[f64],
+    mut v2rho2: Option<&mut [f64]>,
+    mut v2rhosigma: Option<&mut [f64]>,
+    mut v2sigma2: Option<&mut [f64]>,
+) {
+    let spin = func.spin();
+    let ch = spin.channels();
+    let sch = spin.sigma_channels();
+    let r2_ch = spin.v2rho2_channels();
+    let rs_ch = if spin == crate::types::Spin::Polarized { 6 } else { 1 };
+    assert!(rho.len() >= np * ch, "rho slice too small");
+    assert!(sigma.len() >= np * sch, "sigma slice too small");
+    if np < DEFAULT_CHUNK_SIZE {
+        func.eval_fxc(np, rho, sigma, v2rho2, v2rhosigma, v2sigma2);
+        return;
+    }
+    if let (Some(r2), Some(rs), Some(s2)) = (
+        v2rho2.as_deref_mut(),
+        v2rhosigma.as_deref_mut(),
+        v2sigma2.as_deref_mut(),
+    ) {
+        r2[..np * r2_ch]
+            .par_chunks_mut(DEFAULT_CHUNK_SIZE * r2_ch)
+            .zip(rs[..np * rs_ch].par_chunks_mut(DEFAULT_CHUNK_SIZE * rs_ch))
+            .zip(s2[..np * rs_ch].par_chunks_mut(DEFAULT_CHUNK_SIZE * rs_ch))
+            .zip(rho[..np * ch].par_chunks(DEFAULT_CHUNK_SIZE * ch))
+            .zip(sigma[..np * sch].par_chunks(DEFAULT_CHUNK_SIZE * sch))
+            .for_each(|((((r2c, rsc), s2c), rc), sc)| {
+                let chunk_np = rc.len() / ch;
+                func.eval_fxc(chunk_np, rc, sc, Some(r2c), Some(rsc), Some(s2c));
+            });
+        return;
+    }
+    func.eval_fxc(np, rho, sigma, v2rho2, v2rhosigma, v2sigma2);
+}
+
+/// Parallel evaluation of Meta-GGA 2nd derivatives (standard `rho/sigma/tau` outputs without Laplacian).
+#[cfg(feature = "parallel")]
+pub fn par_eval_mgga_fxc<F: MggaFunctional + ?Sized>(
+    func: &F,
+    np: usize,
+    rho: &[f64],
+    sigma: &[f64],
+    lapl: Option<&[f64]>,
+    tau: &[f64],
+    mut out: crate::traits::MggaFxcOut<'_>,
+) {
+    let spin = func.spin();
+    let ch = spin.channels();
+    let sch = spin.sigma_channels();
+    let c3 = spin.v2rho2_channels();
+    let c4 = if spin == crate::types::Spin::Polarized { 4 } else { 1 };
+    let c6 = if spin == crate::types::Spin::Polarized { 6 } else { 1 };
+    if np < DEFAULT_CHUNK_SIZE || lapl.is_some() {
+        func.eval_fxc(np, rho, sigma, lapl, tau, out);
+        return;
+    }
+    if let (Some(r2), Some(rs), Some(rt), Some(s2), Some(st), Some(t2)) = (
+        out.v2rho2.as_deref_mut(),
+        out.v2rhosigma.as_deref_mut(),
+        out.v2rhotau.as_deref_mut(),
+        out.v2sigma2.as_deref_mut(),
+        out.v2sigmatau.as_deref_mut(),
+        out.v2tau2.as_deref_mut(),
+    ) {
+        r2[..np * c3]
+            .par_chunks_mut(DEFAULT_CHUNK_SIZE * c3)
+            .zip(rs[..np * c6].par_chunks_mut(DEFAULT_CHUNK_SIZE * c6))
+            .zip(rt[..np * c4].par_chunks_mut(DEFAULT_CHUNK_SIZE * c4))
+            .zip(s2[..np * c6].par_chunks_mut(DEFAULT_CHUNK_SIZE * c6))
+            .zip(st[..np * c6].par_chunks_mut(DEFAULT_CHUNK_SIZE * c6))
+            .zip(t2[..np * c3].par_chunks_mut(DEFAULT_CHUNK_SIZE * c3))
+            .zip(rho[..np * ch].par_chunks(DEFAULT_CHUNK_SIZE * ch))
+            .zip(sigma[..np * sch].par_chunks(DEFAULT_CHUNK_SIZE * sch))
+            .zip(tau[..np * ch].par_chunks(DEFAULT_CHUNK_SIZE * ch))
+            .for_each(|((((((((r2c, rsc), rtc), s2c), stc), t2c), rc), sc), tc)| {
+                let chunk_np = rc.len() / ch;
+                func.eval_fxc(
+                    chunk_np,
+                    rc,
+                    sc,
+                    None,
+                    tc,
+                    crate::traits::MggaFxcOut {
+                        v2rho2: Some(r2c),
+                        v2rhosigma: Some(rsc),
+                        v2rhotau: Some(rtc),
+                        v2sigma2: Some(s2c),
+                        v2sigmatau: Some(stc),
+                        v2tau2: Some(t2c),
+                        ..Default::default()
+                    },
+                );
+            });
+        return;
+    }
+    func.eval_fxc(np, rho, sigma, lapl, tau, out);
 }

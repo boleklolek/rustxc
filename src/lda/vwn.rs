@@ -11,10 +11,11 @@
 //! References:
 //! - S. H. Vosko, L. Wilk, and M. Nusair, Can. J. Phys. 58, 1200 (1980)
 
-use crate::autodiff::{Dual, DualVec};
+use crate::autodiff::{Dual, Dual2, DualVec};
 use crate::catalog_generated::lookup_info_by_id;
+use crate::common::f_zeta_dv;
+use crate::constants::{MIN_DENSITY, RS_FACTOR};
 use crate::lda::{eval_lda_from_rho_zeta, f_zeta_dual, rs_3d_dual};
-use crate::mgga::common::f_zeta_dv;
 use crate::traits::{Functional, LdaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -110,23 +111,6 @@ impl VwnCorrelation {
     pub fn new_vwn4(spin: Spin) -> Self {
         Self { spin, variant: VwnVariant::Vwn4 }
     }
-}
-
-/// Evaluates VWN5 correlation energy per particle as a `Dual` function of `(rs, zeta)`.
-#[inline(always)]
-pub(crate) fn vwn5_dual(rs: Dual, zeta: Dual) -> Dual {
-    let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
-    let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
-    let x = rs.sqrt();
-    let ec0 = vwn_kernel(x, &VWN5_PARA);
-    if zeta.val == 0.0 && zeta.der == 0.0 {
-        return ec0;
-    }
-    let ec1 = vwn_kernel(x, &VWN5_FERRO);
-    let ac = vwn_kernel(x, &VWN5_ALPHA);
-    let fz = f_zeta_dual(zeta);
-    let z4 = zeta.powi(4);
-    ec0 + ac * c0 * fz * (Dual::constant(1.0) - z4) + (ec1 - ec0) * fz * z4
 }
 
 #[inline(always)]
@@ -238,5 +222,111 @@ impl LdaFunctional for VwnCorrelation {
                 }
             }
         });
+    }
+
+    fn eval_fxc(&self, np: usize, rho: &[f64], v2rho2: &mut [f64]) {
+        #[inline(always)]
+        fn vwn_kernel_d2<const N: usize>(x: Dual2<N>, p: &VwnParams) -> Dual2<N> {
+            let q = (4.0 * p.c - p.b * p.b).sqrt();
+            let xx = x * x + x * p.b + p.c;
+            let xx0 = p.x0 * p.x0 + p.b * p.x0 + p.c;
+            let atan1 = (Dual2::constant(q) / (x * 2.0 + p.b)).atan();
+            let term1 = (x * x / xx).ln() + atan1 * (2.0 * p.b / q);
+            let dx0 = x - p.x0;
+            let term2 = (dx0 * dx0 / xx).ln() + atan1 * (2.0 * (p.b + 2.0 * p.x0) / q);
+            (term1 - term2 * (p.b * p.x0 / xx0)) * p.a
+        }
+
+        let fz_denom = 2.0_f64.powf(4.0 / 3.0) - 2.0;
+        let c0 = 1.0 / (8.0 / (9.0 * fz_denom));
+        let variant = self.variant;
+
+        match self.spin {
+            Spin::Unpolarized => {
+                let p_para = if variant == VwnVariant::VwnRpa {
+                    &VWN_RPA_PARA
+                } else {
+                    &VWN5_PARA
+                };
+                for i in 0..np {
+                    let r = rho[i];
+                    if r <= MIN_DENSITY {
+                        v2rho2[i] = 0.0;
+                        continue;
+                    }
+                    let rv = Dual2::<1>::var(r, 0);
+                    let x = (Dual2::constant(RS_FACTOR) / rv.cbrt()).sqrt();
+                    let e = rv * vwn_kernel_d2(x, p_para);
+                    v2rho2[i] = e.hes[0][0];
+                }
+            }
+            Spin::Polarized => {
+                for i in 0..np {
+                    let ra = rho[2 * i];
+                    let rb = rho[2 * i + 1];
+                    let rtot = ra + rb;
+                    if rtot <= MIN_DENSITY {
+                        v2rho2[3 * i..3 * i + 3].fill(0.0);
+                        continue;
+                    }
+                    let rav = Dual2::<2>::var(ra, 0);
+                    let rbv = Dual2::<2>::var(rb, 1);
+                    let rv = rav + rbv;
+                    let x = (Dual2::constant(RS_FACTOR) / rv.cbrt()).sqrt();
+                    let zeta = (rav - rbv) / rv;
+                    let opz = if 1.0 + zeta.val <= 1e-15 {
+                        Dual2::constant(0.0)
+                    } else {
+                        (Dual2::constant(1.0) + zeta).powf(4.0 / 3.0)
+                    };
+                    let omz = if 1.0 - zeta.val <= 1e-15 {
+                        Dual2::constant(0.0)
+                    } else {
+                        (Dual2::constant(1.0) - zeta).powf(4.0 / 3.0)
+                    };
+                    let f_zeta = (opz + omz - 2.0) / fz_denom;
+                    let zeta4 = zeta.powi(4);
+                    let omz4 = Dual2::constant(1.0) - zeta4;
+                    let ec0 = vwn_kernel_d2(x, &VWN5_PARA);
+                    let ec1 = vwn_kernel_d2(x, &VWN5_FERRO);
+                    let dmc = ec1 - ec0;
+
+                    let eps = match variant {
+                        VwnVariant::Vwn1 => ec0 * (Dual2::constant(1.0) - f_zeta) + ec1 * f_zeta,
+                        VwnVariant::Vwn2 => {
+                            let rpa0 = vwn_kernel_d2(x, &VWN_RPA_PARA);
+                            let rpa1 = vwn_kernel_d2(x, &VWN_RPA_FERRO);
+                            let drpa = rpa1 - rpa0;
+                            let ac_rpa = vwn_kernel_d2(x, &VWN_RPA_ALPHA);
+                            ec0 + ac_rpa * c0 * f_zeta * omz4 - drpa * f_zeta * omz4 + dmc * f_zeta
+                        }
+                        VwnVariant::Vwn3 => {
+                            let rpa0 = vwn_kernel_d2(x, &VWN_RPA_PARA);
+                            let rpa1 = vwn_kernel_d2(x, &VWN_RPA_FERRO);
+                            let drpa = rpa1 - rpa0;
+                            let ac_rpa = vwn_kernel_d2(x, &VWN_RPA_ALPHA);
+                            ec0 + (dmc / drpa) * ac_rpa * c0 * f_zeta * omz4 + dmc * f_zeta * zeta4
+                        }
+                        VwnVariant::Vwn4 => {
+                            let ac_rpa = vwn_kernel_d2(x, &VWN_RPA_ALPHA);
+                            ec0 + ac_rpa * c0 * f_zeta * omz4 + dmc * f_zeta * zeta4
+                        }
+                        VwnVariant::Vwn5 => {
+                            let ac_mc = vwn_kernel_d2(x, &VWN5_ALPHA);
+                            ec0 + ac_mc * c0 * f_zeta * omz4 + dmc * f_zeta * zeta4
+                        }
+                        VwnVariant::VwnRpa => {
+                            let rpa0 = vwn_kernel_d2(x, &VWN_RPA_PARA);
+                            let rpa1 = vwn_kernel_d2(x, &VWN_RPA_FERRO);
+                            rpa0 * (Dual2::constant(1.0) - f_zeta) + rpa1 * f_zeta
+                        }
+                    };
+                    let e = rv * eps;
+                    v2rho2[3 * i] = e.hes[0][0];
+                    v2rho2[3 * i + 1] = e.hes[0][1];
+                    v2rho2[3 * i + 2] = e.hes[1][1];
+                }
+            }
+        }
     }
 }

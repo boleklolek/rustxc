@@ -14,7 +14,7 @@ use crate::autodiff::DualVec;
 use crate::catalog_generated::lookup_info_by_id;
 use crate::constants::{MIN_DENSITY, MIN_GRADIENT};
 use crate::lda::vwn::vwn5_dv;
-use crate::mgga::common::{f_zeta_dv, f_zeta_k_dv, rs_3d_dv};
+use crate::common::{f_zeta_dv, f_zeta_k_dv, rs_3d_dv};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 

@@ -6,14 +6,13 @@
 
 use std::f64::consts::PI;
 
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{BETA_PBE, MIN_DENSITY, RS_FACTOR};
-use crate::gga::{eval_gga_from_spin_dual, X2S_SPIN, X2S_SPIN_SQ};
-use crate::lda::low_dim::amgb_2d_dual;
-use crate::lda::modern_c::PmgbCorrelation;
-use crate::lda::vwn::vwn5_dual;
-use crate::lda::{f_zeta_dual, opz_pow_dual, rs_3d_dual};
+use crate::common::{f_zeta_dv, mphi_dv, pw92_mod_dv, pw92_std_dv, rs_3d_dv};
+use crate::gga::{eval_gga_from_spin_dv, X2S_SPIN, X2S_SPIN_SQ};
+use crate::lda::low_dim::amgb_2d_dv;
+use crate::lda::vwn::vwn5_dv;
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -23,26 +22,21 @@ fn gamma_pbe() -> f64 {
 }
 
 #[inline(always)]
-fn mphi_dual(z: Dual) -> Dual {
-    (opz_pow_dual(z, 2.0 / 3.0) + opz_pow_dual(-z, 2.0 / 3.0)) * 0.5
-}
-
-#[inline(always)]
-fn tt2_dual(rtot: Dual, z: Dual, stot: Dual) -> Dual {
+fn tt2_dual(rtot: DualVec<5>, z: DualVec<5>, stot: DualVec<5>) -> DualVec<5> {
     // t^2 = sigma_tot / (4 * phi^2 * ks^2 * rho^2), ks^2 = 4 * (3*pi^2*rho)^(1/3) / pi
-    let phi = mphi_dual(z);
+    let phi = mphi_dv(z);
     let kf = (rtot * (3.0 * PI * PI)).cbrt();
     let ks2 = kf * (4.0 / PI);
     stot / (phi * phi * ks2 * rtot * rtot * 4.0)
 }
 
 #[inline(always)]
-fn beta_hu_langreth(rs: Dual) -> Dual {
+fn beta_hu_langreth(rs: DualVec<5>) -> DualVec<5> {
     (rs * 0.1 + 1.0) / (rs * 0.1778 + 1.0) * BETA_PBE
 }
 
 #[inline(always)]
-fn pbe_h_dual(ec_lda: Dual, phi: Dual, t2: Dual, beta: Dual, gamma: f64) -> Dual {
+fn pbe_h_dual(ec_lda: DualVec<5>, phi: DualVec<5>, t2: DualVec<5>, beta: DualVec<5>, gamma: f64) -> DualVec<5> {
     let phi3 = phi.powi(3);
     let e_val = (-ec_lda / (phi3 * gamma)).expm1();
     let a = beta / (e_val * gamma);
@@ -54,10 +48,10 @@ fn pbe_h_dual(ec_lda: Dual, phi: Dual, t2: Dual, beta: Dual, gamma: f64) -> Dual
 }
 
 #[inline(always)]
-fn pw91_c_dual(rtot: Dual, z: Dual, stot: Dual) -> Dual {
-    let rs = rs_3d_dual(rtot);
-    let ec = PmgbCorrelation::f_pw_dual(rs, z, false);
-    let phi = mphi_dual(z);
+fn pw91_c_dual(rtot: DualVec<5>, z: DualVec<5>, stot: DualVec<5>) -> DualVec<5> {
+    let rs = rs_3d_dv(rtot);
+    let ec = pw92_std_dv(rs, z);
+    let phi = mphi_dv(z);
     let phi3 = phi.powi(3);
     let t2 = tt2_dual(rtot, z, stot);
 
@@ -68,14 +62,14 @@ fn pw91_c_dual(rtot: Dual, z: Dual, stot: Dual) -> Dual {
     let c2 = 2.0 * alpha / beta;
 
     let u = -ec * (2.0 * alpha) / (phi3 * (beta * beta));
-    let a = Dual::constant(c2) / u.expm1();
+    let a = DualVec::constant(c2) / u.expm1();
     let y = a * t2;
-    let sat_defc = Dual::constant(1.0) / (Dual::constant(1.0) + y + y * y);
+    let sat_defc = DualVec::constant(1.0) / (DualVec::constant(1.0) + y + y * y);
     let f_plus_h0 = phi3 * (sat_defc * (-u).expm1()).ln_1p() * c1;
 
     let rs2 = rs * rs;
-    let rg_cxc = (Dual::constant(2.568) + rs * 23.266 + rs2 * 0.007389)
-        / ((Dual::constant(1.0) + rs * 8.723 + rs2 * 0.472) * 1000.0);
+    let rg_cxc = (DualVec::constant(2.568) + rs * 23.266 + rs2 * 0.007389)
+        / ((DualVec::constant(1.0) + rs * 8.723 + rs2 * 0.472) * 1000.0);
     let c_xc0 = 2.568e-3;
     let c_x = -0.001667;
     let h_a1 = -100.0 * (4.0 / PI) * (4.0 / (9.0 * PI)).cbrt();
@@ -164,71 +158,71 @@ impl GgaFunctional for PbeFamilyCorrelation {
         let kind = self.kind;
         let gpbe = gamma_pbe();
 
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, sab, sbb| {
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, sab, sbb| {
             let rtot = ra + rb;
             let z = (ra - rb) / rtot;
             let stot = saa + sab * 2.0 + sbb;
-            let rs = rs_3d_dual(rtot);
-            let phi = mphi_dual(z);
+            let rs = rs_3d_dv(rtot);
+            let phi = mphi_dv(z);
             let t2 = tt2_dual(rtot, z, stot);
 
             let eps = match kind {
                 GgaCorrKind::Zpbeint { beta, alpha } => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
-                    let fh = pbe_h_dual(ec, phi, t2, Dual::constant(beta), gpbe);
-                    let t3 = if t2.val > 0.0 { t2.powf(1.5) } else { Dual::constant(0.0) };
+                    let ec = pw92_mod_dv(rs, z);
+                    let fh = pbe_h_dual(ec, phi, t2, DualVec::constant(beta), gpbe);
+                    let t3 = if t2.val > 0.0 { t2.powf(1.5) } else { DualVec::constant(0.0) };
                     let ff = (t3 * phi.ln() * alpha).exp();
                     ec + ff * fh
                 }
                 GgaCorrKind::Zvpbeint { beta, alpha, omega } => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
-                    let fh = pbe_h_dual(ec, phi, t2, Dual::constant(beta), gpbe);
+                    let ec = pw92_mod_dv(rs, z);
+                    let fh = pbe_h_dual(ec, phi, t2, DualVec::constant(beta), gpbe);
                     let nu = if t2.val > 0.0 {
-                        t2.sqrt() * phi * (Dual::constant(3.0) / rs).powf(1.0 / 6.0)
+                        t2.sqrt() * phi * (DualVec::constant(3.0) / rs).powf(1.0 / 6.0)
                     } else {
-                        Dual::constant(0.0)
+                        DualVec::constant(0.0)
                     };
                     let z_pow = if z.val.abs() > 1e-12 {
                         (z * z).powf(0.5 * omega)
                     } else {
-                        Dual::constant(0.0)
+                        DualVec::constant(0.0)
                     };
                     let ff = (-nu.powi(3) * z_pow * alpha).exp();
                     ec + ff * fh
                 }
                 GgaCorrKind::PbeVwn => {
-                    let ec = vwn5_dual(rs, z);
-                    let fh = pbe_h_dual(ec, phi, t2, Dual::constant(BETA_PBE), gpbe);
+                    let ec = vwn5_dv(rs, z);
+                    let fh = pbe_h_dual(ec, phi, t2, DualVec::constant(BETA_PBE), gpbe);
                     ec + fh
                 }
                 GgaCorrKind::Q2d => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
-                    let f_pbe = ec + pbe_h_dual(ec, phi, t2, Dual::constant(BETA_PBE), gpbe);
+                    let ec = pw92_mod_dv(rs, z);
+                    let f_pbe = ec + pbe_h_dual(ec, phi, t2, DualVec::constant(BETA_PBE), gpbe);
                     let t4 = t2 * t2;
                     let t6 = t4 * t2;
                     let dd = 1e6;
                     let fac = (t4 + t6) / (t6 + dd);
-                    let om_fac = (Dual::constant(dd) - t4) / (t6 + dd);
+                    let om_fac = (DualVec::constant(dd) - t4) / (t6 + dd);
                     let f_2d = if stot.val > 1e-30 {
                         let s_tot = (stot / rtot.powf(8.0 / 3.0)).sqrt() * X2S_SPIN;
                         let rs_2d = rs * s_tot.sqrt() * (1.704 / RS_FACTOR);
-                        amgb_2d_dual(rs_2d, z)
+                        amgb_2d_dv(rs_2d, z)
                     } else {
-                        Dual::constant(0.0)
+                        DualVec::constant(0.0)
                     };
                     om_fac * f_pbe + fac * f_2d
                 }
                 GgaCorrKind::Sg4 => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
+                    let ec = pw92_mod_dv(rs, z);
                     let b0 = 3.0 * 0.26 / (PI * PI);
-                    let t_val = if t2.val > 0.0 { t2.sqrt() } else { Dual::constant(0.0) };
-                    let beta = Dual::constant(b0) + t_val * (-(-rs * rs).expm1()) * 0.07;
+                    let t_val = if t2.val > 0.0 { t2.sqrt() } else { DualVec::constant(0.0) };
+                    let beta = DualVec::constant(b0) + t_val * (-(-rs * rs).expm1()) * 0.07;
                     let fh = pbe_h_dual(ec, phi, t2, beta, gpbe);
                     let ff = (t_val.powi(3) * phi.ln() * 0.8).exp();
                     ec + ff * fh
                 }
                 GgaCorrKind::ScanE0 => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
+                    let ec = pw92_mod_dv(rs, z);
                     let beta = beta_hu_langreth(rs);
                     let phi3 = phi.powi(3);
                     let e_val = (-ec / (phi3 * gpbe)).expm1();
@@ -250,66 +244,66 @@ impl GgaFunctional for PbeFamilyCorrelation {
                     let is_loc = matches!(kind, GgaCorrKind::Gaploc);
                     let xt2 = stot / rtot.powf(8.0 / 3.0);
                     let s2_tot = xt2 / (4.0 * (3.0 * PI * PI).powf(2.0 / 3.0));
-                    let gap_eps = |z_fix: f64, par: &[f64; 10]| -> Dual {
-                        let zc = Dual::constant(z_fix);
-                        let ec_lda = PmgbCorrelation::f_pw_dual(rs, zc, false);
+                    let gap_eps = |z_fix: f64, par: &[f64; 10]| -> DualVec<5> {
+                        let zc = DualVec::constant(z_fix);
+                        let ec_lda = pw92_std_dv(rs, zc);
                         let rsqrt = rs.sqrt();
-                        let eps1 = rs * rsqrt * par[0] / (Dual::constant(1.0) + rsqrt * (Dual::constant(par[1]) + rsqrt * par[2] + rs * par[0]));
+                        let eps1 = rs * rsqrt * par[0] / (DualVec::constant(1.0) + rsqrt * (DualVec::constant(par[1]) + rsqrt * par[2] + rs * par[0]));
                         let rs2 = rs * rs;
                         let rs3 = rs2 * rs;
-                        let eps2 = rs3 * (Dual::constant(par[3]) + rs * (Dual::constant(par[4]) + rs * (Dual::constant(par[5]) + rs * (Dual::constant(par[6]) + rs * par[7]))));
-                        let cap_c = Dual::constant(par[9]) / rs2;
+                        let eps2 = rs3 * (DualVec::constant(par[3]) + rs * (DualVec::constant(par[4]) + rs * (DualVec::constant(par[5]) + rs * (DualVec::constant(par[6]) + rs * par[7]))));
+                        let cap_c = DualVec::constant(par[9]) / rs2;
                         let denom_c = (cap_c * eps1 - ec_lda * ec_lda) * 2.0;
                         let c2 = (ec_lda * eps1 * 2.0 - cap_c * eps2) / denom_c;
                         let c3 = -(eps1 * eps1 * 2.0 - ec_lda * eps2) / denom_c;
                         let c1 = -cap_c * c3;
 
-                        let phi_z = mphi_dual(zc);
+                        let phi_z = mphi_dv(zc);
                         let gt2 = xt2 * rtot.cbrt() / (phi_z * phi_z * (16.0 * (3.0 / PI).cbrt()));
                         let g_val = if is_loc {
-                            let gt3 = if gt2.val > 0.0 { gt2.powf(1.5) } else { Dual::constant(0.0) };
+                            let gt3 = if gt2.val > 0.0 { gt2.powf(1.5) } else { DualVec::constant(0.0) };
                             let alpha_loc = (gt3 * 3.0 + (6.54613 + 2.0)) / (gt3 + 1.0);
                             if s2_tot.val > 1e-30 {
                                 let s_pow = s2_tot.pow_dual(alpha_loc * 0.5);
                                 (s_pow * (s2_tot + 14.709046) / (rs2 * (s_pow + 1.0)))
                                     * (0.5 * (9.0 * PI / 4.0).powf(2.0 / 3.0))
                             } else {
-                                Dual::constant(0.0)
+                                DualVec::constant(0.0)
                             }
                         } else {
                             let bhl = beta_hu_langreth(rs);
-                            let h_val = (Dual::constant(30.0) + rs * rs.ln() * gt2 * par[8] / bhl) / (gt2 + 30.0);
+                            let h_val = (DualVec::constant(30.0) + rs * rs.ln() * gt2 * par[8] / bhl) / (gt2 + 30.0);
                             phi_z.powi(3) * bhl * gt2 * h_val / eps1
                         };
-                        (ec_lda + c1 * g_val) / (Dual::constant(1.0) + c2 * g_val + c3 * g_val * g_val)
+                        (ec_lda + c1 * g_val) / (DualVec::constant(1.0) + c2 * g_val + c3 * g_val * g_val)
                     };
                     let e0 = gap_eps(0.0, &PAR0);
                     let e1 = gap_eps(1.0, &PAR1);
-                    e0 + f_zeta_dual(z) * (e1 - e0)
+                    e0 + f_zeta_dv(z) * (e1 - e0)
                 }
                 GgaCorrKind::Acgga { mod_rg } => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
-                    let t_val = if t2.val > 0.0 { t2.sqrt() } else { Dual::constant(0.0) };
+                    let ec = pw92_mod_dv(rs, z);
+                    let t_val = if t2.val > 0.0 { t2.sqrt() } else { DualVec::constant(0.0) };
                     let pt2 = t2 * (t_val + 4.5) / (t_val * 1.467 + 4.5);
                     let beta = if mod_rg {
-                        let f_rg = (Dual::constant(1.0) + rs * (rs * 0.16667 + 1.0) * 0.5)
-                            / (Dual::constant(1.0) + rs * (rs * 0.29633 + 1.0) * 0.5);
+                        let f_rg = (DualVec::constant(1.0) + rs * (rs * 0.16667 + 1.0) * 0.5)
+                            / (DualVec::constant(1.0) + rs * (rs * 0.29633 + 1.0) * 0.5);
                         f_rg * BETA_PBE
                     } else {
-                        Dual::constant(BETA_PBE)
+                        DualVec::constant(BETA_PBE)
                     };
                     ec + pbe_h_dual(ec, phi, pt2, beta, gpbe)
                 }
                 GgaCorrKind::Sogga11 { a, b } => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
+                    let ec = pw92_mod_dv(rs, z);
                     let mbeta = 15.75592 * 0.004235;
                     let malpha = mbeta / (16.0 * 2.0_f64.powf(2.0 / 3.0));
                     let xt2 = stot / rtot.powf(8.0 / 3.0);
                     let yy = -phi * xt2 * malpha / (rs * ec);
                     let f0 = yy / (yy + 1.0);
                     let f1 = -(-yy).expm1();
-                    let mut s0 = Dual::constant(a[5]);
-                    let mut s1 = Dual::constant(b[5]);
+                    let mut s0 = DualVec::constant(a[5]);
+                    let mut s1 = DualVec::constant(b[5]);
                     for i in (0..5).rev() {
                         s0 = s0 * f0 + a[i];
                         s1 = s1 * f1 + b[i];
@@ -321,24 +315,24 @@ impl GgaFunctional for PbeFamilyCorrelation {
                     let c2 = 0.6625;
                     let e_tot = pw91_c_dual(rtot, z, stot);
                     let e_a = if ra.val > MIN_DENSITY {
-                        pw91_c_dual(ra, Dual::constant(1.0), saa) * (ra / rtot)
+                        pw91_c_dual(ra, DualVec::constant(1.0), saa) * (ra / rtot)
                     } else {
-                        Dual::constant(0.0)
+                        DualVec::constant(0.0)
                     };
                     let e_b = if rb.val > MIN_DENSITY {
-                        pw91_c_dual(rb, Dual::constant(-1.0), sbb) * (rb / rtot)
+                        pw91_c_dual(rb, DualVec::constant(-1.0), sbb) * (rb / rtot)
                     } else {
-                        Dual::constant(0.0)
+                        DualVec::constant(0.0)
                     };
                     e_tot * c1 + (e_a + e_b) * (c2 - c1)
                 }
                 GgaCorrKind::Am05 => {
-                    let ec = PmgbCorrelation::f_pw_dual(rs, z, true);
+                    let ec = pw92_mod_dv(rs, z);
                     let alpha = 2.804;
                     let gamma = 0.8098;
-                    let ff = |r_s: Dual, s_s: Dual| -> Dual {
+                    let ff = |r_s: DualVec<5>, s_s: DualVec<5>| -> DualVec<5> {
                         if r_s.val <= MIN_DENSITY {
-                            return Dual::constant(1.0);
+                            return DualVec::constant(1.0);
                         }
                         let s2 = X2S_SPIN_SQ * s_s / r_s.powf(8.0 / 3.0);
                         (s2 * (gamma * alpha) + 1.0) / (s2 * alpha + 1.0)

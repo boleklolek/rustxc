@@ -12,7 +12,7 @@ use crate::constants::{CX_SLATER, MIN_DENSITY};
 use crate::gga::eval_gga_from_spin_dv;
 use crate::lda::erf_x::ErfLdaExchange;
 use crate::lda::vwn::vwn5_dv;
-use crate::mgga::common::{pw92_std_dv, rs_3d_dv};
+use crate::common::{pw92_std_dv, rs_3d_dv};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 

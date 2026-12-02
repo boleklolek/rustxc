@@ -93,7 +93,7 @@ impl ErfLdaExchange {
         let pi = std::f64::consts::PI;
         let kf = (rho_s * (6.0 * pi * pi)).cbrt();
         let a = crate::autodiff::DualVec::constant(omega) / (kf * 2.0);
-        let att = crate::mgga::common::attenuation_erf_dv(a);
+        let att = crate::common::attenuation_erf_dv(a);
         let two_cbrt = 2.0_f64.powf(1.0 / 3.0);
         let rho_4_3 = rho_s.powf(4.0 / 3.0);
         rho_4_3 * att * (-CX_SLATER * two_cbrt)

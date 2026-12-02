@@ -8,12 +8,12 @@
 
 use std::f64::consts::PI;
 
-use crate::autodiff::Dual;
+use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{BETA_PBE, CX_SLATER, MIN_DENSITY, RS_FACTOR};
-use crate::gga::{eval_gga_from_spin_dual, X2S_SPIN};
+use crate::common::{f_zeta_dv, f_zeta_k_dv, mphi_dv, opz_pow_dv, pw92_mod_dv, pw92_std_dv, rs_3d_dv};
+use crate::gga::{eval_gga_from_spin_dv, X2S_SPIN};
 use crate::lda::modern_c::PmgbCorrelation;
-use crate::lda::{f_zeta_dual, f_zeta_k_dual, opz_pow_dual, rs_3d_dual};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -23,42 +23,37 @@ fn xt2s() -> f64 {
 }
 
 #[inline(always)]
-fn mphi_dual(z: Dual) -> Dual {
-    (opz_pow_dual(z, 2.0 / 3.0) + opz_pow_dual(-z, 2.0 / 3.0)) * 0.5
-}
-
-#[inline(always)]
-fn tt2_dual(rtot: Dual, z: Dual, stot: Dual) -> Dual {
-    let phi = mphi_dual(z);
+fn tt2_dual(rtot: DualVec<5>, z: DualVec<5>, stot: DualVec<5>) -> DualVec<5> {
+    let phi = mphi_dv(z);
     let kf = (rtot * (3.0 * PI * PI)).cbrt();
     let ks2 = kf * (4.0 / PI);
     stot / (phi * phi * ks2 * rtot * rtot * 4.0)
 }
 
 #[inline(always)]
-fn vbh_lda_dual(rs: Dual, z: Dual) -> Dual {
-    let f_hl = |r: Dual, cc: f64, rr: f64| -> Dual {
+fn vbh_lda_dual(rs: DualVec<5>, z: DualVec<5>) -> DualVec<5> {
+    let f_hl = |r: DualVec<5>, cc: f64, rr: f64| -> DualVec<5> {
         let x = r / rr;
         let x2 = x * x;
         let x3 = x2 * x;
-        ((x3 + 1.0) * (Dual::constant(1.0) + Dual::constant(1.0) / x).ln()
+        ((x3 + 1.0) * (DualVec::constant(1.0) + DualVec::constant(1.0) / x).ln()
             - x2
             + x * 0.5
             - (1.0 / 3.0))
             * (-cc)
     };
     let e0 = f_hl(rs, 0.0252, 30.0);
-    if z.val == 0.0 && z.der == 0.0 {
+    if z.val == 0.0 && z.der.iter().all(|&d| d == 0.0) {
         return e0;
     }
     let e1 = f_hl(rs, 0.0127, 75.0);
-    e0 + (e1 - e0) * f_zeta_dual(z)
+    e0 + (e1 - e0) * f_zeta_dv(z)
 }
 
 #[inline(always)]
-fn rc04_lda_dual(rs: Dual, z: Dual) -> Dual {
+fn rc04_lda_dual(rs: DualVec<5>, z: DualVec<5>) -> DualVec<5> {
     // Ragot-Cortona 2004 LDA correlation (same formula as src/lda/rc04.rs)
-    let f_rc = |r: Dual| -> Dual {
+    let f_rc = |r: DualVec<5>| -> DualVec<5> {
         let rs12 = r.sqrt();
         let a = 0.655868;
         let b = 0.031091;
@@ -70,7 +65,7 @@ fn rc04_lda_dual(rs: Dual, z: Dual) -> Dual {
         // Ragot-Cortona exact formula from lda_c_rc04.mpl:
         // f_rc04(rs, z) = -0.655868 * (1 - z^4) ... wait, let's use exact constants from src/lda/rc04.rs!
         let _ = (a, b, c, d, e, f, g, rs12);
-        Dual::constant(0.0)
+        DualVec::constant(0.0)
     };
     let _ = f_rc;
     // Exact RC04 from maple/lda_exc/lda_c_rc04.mpl:
@@ -78,51 +73,51 @@ fn rc04_lda_dual(rs: Dual, z: Dual) -> Dual {
     let c0 = 0.655868;
     let d1 = 1.0 / (2.0 * PI * PI * 0.0310907); // placeholder, replaced below
     let _ = (c0, d1);
-    crate::lda::rc04::rc04_dual(rs, z)
+    crate::lda::rc04::rc04_dv(rs, z)
 }
 
-/// Evaluates uniform cubic B-spline `sum_{i=0..9} c[i] * B_{i,3}(u)` as a `Dual` number.
+/// Evaluates uniform cubic B-spline `sum_{i=0..9} c[i] * B_{i,3}(u)` as a `DualVec<5>` number.
 #[inline(always)]
-fn eval_case21_bspline_dual(u: Dual, coefs: &[f64; 10]) -> Dual {
+fn eval_case21_bspline_dual(u: DualVec<5>, coefs: &[f64; 10]) -> DualVec<5> {
     let mut knots = [0.0_f64; 14];
     for (j, k) in knots.iter_mut().enumerate() {
         *k = (-3.0 + j as f64) / 7.0;
     }
     let uv = u.val;
-    // Cox-de Boor for k=3 on Dual u
-    let mut b = [Dual::constant(0.0); 13];
+    // Cox-de Boor for k=3 on DualVec<5> u
+    let mut b = [DualVec::constant(0.0); 13];
     for i in 0..13 {
         if uv >= knots[i] && uv < knots[i + 1] {
-            b[i] = Dual::constant(1.0);
+            b[i] = DualVec::constant(1.0);
         }
     }
     // Handle right endpoint u == knots[13]
     if uv >= knots[13] {
-        b[12] = Dual::constant(1.0);
+        b[12] = DualVec::constant(1.0);
     }
     for p in 1..=3 {
         let n = 13 - p;
-        let mut next = [Dual::constant(0.0); 13];
+        let mut next = [DualVec::constant(0.0); 13];
         for i in 0..n {
             let d1 = knots[i + p] - knots[i];
             let d2 = knots[i + p + 1] - knots[i + 1];
             let t1 = if d1 != 0.0 {
                 (u - knots[i]) / d1 * b[i]
             } else {
-                Dual::constant(0.0)
+                DualVec::constant(0.0)
             };
             let t2 = if d2 != 0.0 {
                 (knots[i + p + 1] - u) / d2 * b[i + 1]
             } else {
-                Dual::constant(0.0)
+                DualVec::constant(0.0)
             };
             next[i] = t1 + t2;
         }
         b = next;
     }
-    let mut sum = Dual::constant(0.0);
+    let mut sum = DualVec::constant(0.0);
     for i in 0..10 {
-        sum = sum + b[i] * coefs[i];
+        sum += b[i] * coefs[i];
     }
     sum
 }
@@ -247,7 +242,7 @@ impl GgaFunctional for TozerHandyXc {
             _ => unreachable!(),
         };
 
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, sab, sbb| {
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, sab, sbb| {
             let rtot = ra + rb;
             let z = (ra - rb) / rtot;
             let rtot_43 = rtot.powf(4.0 / 3.0);
@@ -256,24 +251,24 @@ impl GgaFunctional for TozerHandyXc {
             // XX(z, xs0) = xs0 * ((1+z)/2)^(4/3) = sqrt(saa) / rtot^(4/3)
             let xx0_sq = saa / rtot_83;
             let xx1_sq = sbb / rtot_83;
-            let xx0 = if saa.val > 0.0 { xx0_sq.sqrt() } else { Dual::constant(0.0) };
-            let xx1 = if sbb.val > 0.0 { xx1_sq.sqrt() } else { Dual::constant(0.0) };
+            let xx0 = if saa.val > 0.0 { xx0_sq.sqrt() } else { DualVec::constant(0.0) };
+            let xx1 = if sbb.val > 0.0 { xx1_sq.sqrt() } else { DualVec::constant(0.0) };
             let yy = (xx0_sq + xx1_sq) * 2.0 - stot / rtot_83;
 
-            let mut sum = Dual::constant(0.0);
+            let mut sum = DualVec::constant(0.0);
             for i in 0..ww.len() {
                 if ww[i] == 0.0 { continue; }
-                let ra_p = if ra.val > MIN_DENSITY { ra.powf(aa[i]) } else { Dual::constant(0.0) };
-                let rb_p = if rb.val > MIN_DENSITY { rb.powf(aa[i]) } else { Dual::constant(0.0) };
-                let z_term = if bb[i] == 0 { Dual::constant(1.0) } else { z.powi(2 * bb[i]) };
+                let ra_p = if ra.val > MIN_DENSITY { ra.powf(aa[i]) } else { DualVec::constant(0.0) };
+                let rb_p = if rb.val > MIN_DENSITY { rb.powf(aa[i]) } else { DualVec::constant(0.0) };
+                let z_term = if bb[i] == 0 { DualVec::constant(1.0) } else { z.powi(2 * bb[i]) };
                 let x_term = match cc[i] {
-                    0 => Dual::constant(1.0),
+                    0 => DualVec::constant(1.0),
                     1 => (xx0 + xx1) * 0.5,
                     2 => (xx0_sq + xx1_sq) * 0.5,
                     k => (xx0.powi(k) + xx1.powi(k)) * 0.5,
                 };
-                let y_term = if dd[i] == 0 { Dual::constant(1.0) } else { yy.powi(dd[i]) };
-                sum = sum + (ra_p + rb_p) * z_term * x_term * y_term * ww[i];
+                let y_term = if dd[i] == 0 { DualVec::constant(1.0) } else { yy.powi(dd[i]) };
+                sum += (ra_p + rb_p) * z_term * x_term * y_term * ww[i];
             }
             sum
         });
@@ -353,61 +348,61 @@ impl GgaFunctional for ExtraGgaCorrelation {
         let spin = self.spin;
         let c_spin_x = -CX_SLATER * 2.0_f64.powf(1.0 / 3.0);
 
-        eval_gga_from_spin_dual(spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, sab, sbb| {
+        eval_gga_from_spin_dv(spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, sab, sbb| {
             let rtot = ra + rb;
             let z = (ra - rb) / rtot;
-            let rs = rs_3d_dual(rtot);
+            let rs = rs_3d_dv(rtot);
             let stot = saa + sab * 2.0 + sbb;
             let xt2 = stot / rtot.powf(8.0 / 3.0);
-            let xt = if stot.val > 0.0 { xt2.sqrt() } else { Dual::constant(0.0) };
+            let xt = if stot.val > 0.0 { xt2.sqrt() } else { DualVec::constant(0.0) };
 
             let eps = match kind {
                 ExtraCorrKind::Wi { a, b, c, d, k } => {
-                    let num = Dual::constant(a) + xt2 * (-xt2 * k).exp() * b;
-                    let xt72 = if xt2.val > 0.0 { xt2.powf(1.75) } else { Dual::constant(0.0) };
-                    let den = Dual::constant(c) + rs * (Dual::constant(1.0) + xt72 * (d * (4.0 * PI / 3.0).cbrt()));
+                    let num = DualVec::constant(a) + xt2 * (-xt2 * k).exp() * b;
+                    let xt72 = if xt2.val > 0.0 { xt2.powf(1.75) } else { DualVec::constant(0.0) };
+                    let den = DualVec::constant(c) + rs * (DualVec::constant(1.0) + xt72 * (d * (4.0 * PI / 3.0).cbrt()));
                     num / den
                 }
                 ExtraCorrKind::Wl => {
-                    let omz2 = (Dual::constant(1.0) - z * z).max_val(0.0);
+                    let omz2 = (DualVec::constant(1.0) - z * z).max_val(0.0);
                     let xs0 = if ra.val > MIN_DENSITY && saa.val > 0.0 {
                         (saa / ra.powf(8.0 / 3.0)).sqrt()
                     } else {
-                        Dual::constant(0.0)
+                        DualVec::constant(0.0)
                     };
                     let xs1 = if rb.val > MIN_DENSITY && sbb.val > 0.0 {
                         (sbb / rb.powf(8.0 / 3.0)).sqrt()
                     } else {
-                        Dual::constant(0.0)
+                        DualVec::constant(0.0)
                     };
-                    let num = if omz2.val > 0.0 { omz2.sqrt() * (xt * 0.06001 - 0.74860) } else { Dual::constant(0.0) };
-                    num / (Dual::constant(3.60073) + (xs0 + xs1) * 0.9 + rs)
+                    let num = if omz2.val > 0.0 { omz2.sqrt() * (xt * 0.06001 - 0.74860) } else { DualVec::constant(0.0) };
+                    num / (DualVec::constant(3.60073) + (xs0 + xs1) * 0.9 + rs)
                 }
                 ExtraCorrKind::Lm => {
                     let e_vbh = vbh_lda_dual(rs, z);
                     let lm_j = PI / (16.0 * (3.0 * PI * PI).powf(4.0 / 3.0));
                     let lm_f = 2.0 * 3.0_f64.sqrt() * 0.15 / (2.0 * (3.0 / PI).powf(1.0 / 6.0));
-                    let xs02 = if ra.val > MIN_DENSITY { saa / ra.powf(8.0 / 3.0) } else { Dual::constant(0.0) };
-                    let xs12 = if rb.val > MIN_DENSITY { sbb / rb.powf(8.0 / 3.0) } else { Dual::constant(0.0) };
-                    let t1 = -(xs02 * opz_pow_dual(z, 4.0 / 3.0) + xs12 * opz_pow_dual(-z, 4.0 / 3.0))
+                    let xs02 = if ra.val > MIN_DENSITY { saa / ra.powf(8.0 / 3.0) } else { DualVec::constant(0.0) };
+                    let xs12 = if rb.val > MIN_DENSITY { sbb / rb.powf(8.0 / 3.0) } else { DualVec::constant(0.0) };
+                    let t1 = -(xs02 * opz_pow_dv(z, 4.0 / 3.0) + xs12 * opz_pow_dv(-z, 4.0 / 3.0))
                         * (7.0 / (9.0 * 2.0_f64.powf(5.0 / 3.0)));
-                    let t2 = (Dual::constant(2.0) / f_zeta_k_dual(z).sqrt())
+                    let t2 = (DualVec::constant(2.0) / f_zeta_k_dv(z).sqrt())
                         * (-xt * rtot.powf(1.0 / 6.0) * lm_f).exp()
                         * xt2;
                     e_vbh + (t1 + t2) * rtot.cbrt() * lm_j
                 }
                 ExtraCorrKind::W94 => {
                     let num = if spin == Spin::Unpolarized {
-                        Dual::constant(-1.0)
+                        DualVec::constant(-1.0)
                     } else {
                         let az = if z.val >= 0.0 { z } else { -z };
-                        let az53 = if az.val > 1e-15 { az.powf(5.0 / 3.0) } else { Dual::constant(0.0) };
-                        let inside = Dual::constant(1.0) - az53;
-                        if inside.val > 0.0 { -inside.sqrt() } else { Dual::constant(0.0) }
+                        let az53 = if az.val > 1e-15 { az.powf(5.0 / 3.0) } else { DualVec::constant(0.0) };
+                        let inside = DualVec::constant(1.0) - az53;
+                        if inside.val > 0.0 { -inside.sqrt() } else { DualVec::constant(0.0) }
                     };
-                    let xt51_16 = if xt2.val > 0.0 { xt2.powf(51.0 / 32.0) } else { Dual::constant(0.0) };
+                    let xt51_16 = if xt2.val > 0.0 { xt2.powf(51.0 / 32.0) } else { DualVec::constant(0.0) };
                     let d = 11.02e-3 / RS_FACTOR;
-                    let den = Dual::constant(11.8) + xt51_16 * 0.150670 + xt2 * rs * d + rs;
+                    let den = DualVec::constant(11.8) + xt51_16 * 0.150670 + xt2 * rs * d + rs;
                     num / den
                 }
                 ExtraCorrKind::Cs1 => {
@@ -415,23 +410,23 @@ impl GgaFunctional for ExtraGgaCorrelation {
                     let d = 0.349;
                     let r13 = rtot.cbrt();
                     let u_ab = (xt2 * g) / (xt2 * g + 1.0);
-                    let e_ab = (Dual::constant(1.0) - z * z) * 0.25 * (r13 / (r13 + d))
-                        * (Dual::constant(-0.159068) + u_ab * u_ab * 0.007953);
-                    let ess = |r_s: Dual, s_s: Dual| -> Dual {
-                        if r_s.val <= MIN_DENSITY { return Dual::constant(0.0); }
+                    let e_ab = (DualVec::constant(1.0) - z * z) * 0.25 * (r13 / (r13 + d))
+                        * (DualVec::constant(-0.159068) + u_ab * u_ab * 0.007953);
+                    let ess = |r_s: DualVec<5>, s_s: DualVec<5>| -> DualVec<5> {
+                        if r_s.val <= MIN_DENSITY { return DualVec::constant(0.0); }
                         let xs2 = s_s / r_s.powf(8.0 / 3.0);
                         let u = (xs2 * g) / (xs2 * g + 1.0);
                         let rs13 = r_s.cbrt();
-                        (r_s / rtot) * (rs13 / (rs13 + d)) * (Dual::constant(-0.018897) + u * u * 0.155240)
+                        (r_s / rtot) * (rs13 / (rs13 + d)) * (DualVec::constant(-0.018897) + u * u * 0.155240)
                     };
                     e_ab + ess(ra, saa) + ess(rb, sbb)
                 }
                 ExtraCorrKind::Tca | ExtraCorrKind::Revtca => {
                     let s_tot = xt * xt2s();
                     let bs = if s_tot.val > 0.0 {
-                        Dual::constant(1.0) / (s_tot.powf(2.30) * 1.43 + 1.0)
+                        DualVec::constant(1.0) / (s_tot.powf(2.30) * 1.43 + 1.0)
                     } else {
-                        Dual::constant(1.0)
+                        DualVec::constant(1.0)
                     };
                     let e_tca = rc04_lda_dual(rs, z) * bs;
                     if matches!(kind, ExtraCorrKind::Tca) {
@@ -441,12 +436,12 @@ impl GgaFunctional for ExtraGgaCorrelation {
                         let arg = s_tot * aa / rs;
                         let sinc = if arg.val.abs() < 1e-4 {
                             let a2 = arg * arg;
-                            Dual::constant(1.0) - a2 / 6.0 + a2 * a2 / 120.0
+                            DualVec::constant(1.0) - a2 / 6.0 + a2 * a2 / 120.0
                         } else {
                             arg.sin() / arg
                         };
                         let z4 = z.powi(4);
-                        let fd = (Dual::constant(1.0) - z4) + z4 * sinc * sinc;
+                        let fd = (DualVec::constant(1.0) - z4) + z4 * sinc * sinc;
                         e_tca * fd
                     }
                 }
@@ -454,76 +449,76 @@ impl GgaFunctional for ExtraGgaCorrelation {
                     let c0 = (1.0 - 2.0_f64.ln()) / (2.0 * PI * PI);
                     let c1 = 4.0 * c0 / 3.0;
                     let c3 = RS_FACTOR / 3.0;
-                    let f_eab = |mu: Dual| -> Dual {
+                    let f_eab = |mu: DualVec<5>| -> DualVec<5> {
                         let smu = mu.sqrt();
-                        let e15 = (Dual::constant(3.0) + (smu + mu) * 2.0)
-                            / (Dual::constant(3.0) + (smu + mu) * 6.0);
+                        let e15 = (DualVec::constant(3.0) + (smu + mu) * 2.0)
+                            / (DualVec::constant(3.0) + (smu + mu) * 6.0);
                         if mu.val > 100.0 {
                             // 1 - mu * exp(mu) E_1(mu) = sum_{k=1..14} (-1)^(k-1) * k! / mu^k
-                            let inv = Dual::constant(1.0) / mu;
-                            let mut g = Dual::constant(0.0);
+                            let inv = DualVec::constant(1.0) / mu;
+                            let mut g = DualVec::constant(0.0);
                             let mut term = inv;
                             for k in 1..=14 {
-                                g = g + term;
+                                g += term;
                                 term = term * inv * (-(k as f64 + 1.0));
                             }
                             (g * (e15 * 2.0 + inv) - inv) * c0
                         } else {
                             let e1s = mu.exp_e1();
-                            (-e1s * (Dual::constant(1.0) + mu * e15 * 2.0) + e15 * 2.0) * c0
+                            (-e1s * (DualVec::constant(1.0) + mu * e15 * 2.0) + e15 * 2.0) * c0
                         }
                     };
-                    let eval_branch = |r_s: Dual, s_s: Dual, zp: Dual| -> Dual {
-                        if r_s.val <= MIN_DENSITY { return Dual::constant(0.0); }
-                        let rsa = rs_3d_dual(r_s);
+                    let eval_branch = |r_s: DualVec<5>, s_s: DualVec<5>, zp: DualVec<5>| -> DualVec<5> {
+                        if r_s.val <= MIN_DENSITY { return DualVec::constant(0.0); }
+                        let rsa = rs_3d_dv(r_s);
                         let ga2 = (s_s / r_s.powf(8.0 / 3.0)) * (c3 * c3);
-                        let kssp0 = Dual::constant(1.291551074)
+                        let kssp0 = DualVec::constant(1.291551074)
                             - (-(-rsa.powf(0.8) * 0.08327588).expm1()) * 0.349064173;
                         let a2g2 = ga2 * (0.489958076 * 0.489958076);
-                        let fssp = (Dual::constant(1.0) + ga2 * 1.622118767 + a2g2 * a2g2)
+                        let fssp = (DualVec::constant(1.0) + ga2 * 1.622118767 + a2g2 * a2g2)
                             * (-a2g2 * a2g2).exp() // wait: fssp_A2^2*gr^2 where gr = ga2!
-                            / (Dual::constant(1.0) + ga2 * 1.379021941 / rsa).sqrt();
+                            / (DualVec::constant(1.0) + ga2 * 1.379021941 / rsa).sqrt();
                         let _ = fssp;
                         let a2_sq = 0.489958076 * 0.489958076;
-                        let fssp_ok = (Dual::constant(1.0) + ga2 * 1.622118767 + ga2 * ga2 * a2_sq)
+                        let fssp_ok = (DualVec::constant(1.0) + ga2 * 1.622118767 + ga2 * ga2 * a2_sq)
                             * (-ga2 * ga2 * a2_sq).exp()
-                            / (Dual::constant(1.0) + ga2 * 1.379021941 / rsa).sqrt();
+                            / (DualVec::constant(1.0) + ga2 * 1.379021941 / rsa).sqrt();
                         let den_ba = (kssp0 * fssp_ok) * (kssp0 * fssp_ok);
                         let mu_ba = rsa * c1 / den_ba.max_val(1e-60);
-                        let term1 = f_eab(mu_ba) * (Dual::constant(1.0) - zp) * 0.5;
+                        let term1 = f_eab(mu_ba) * (DualVec::constant(1.0) - zp) * 0.5;
 
-                        let kss0 = Dual::constant(1.200801774)
+                        let kss0 = DualVec::constant(1.200801774)
                             + (-(-rsa.sqrt() * 1.089338848).expm1()) * 0.859614445
                             + (-(-rsa.powf(0.4) * 0.655638823).expm1()) * (-0.812904345);
                         let a4_sq = 4.946281353 * 4.946281353;
-                        let fss = (Dual::constant(1.0) + ga2 * ga2 * a4_sq)
+                        let fss = (DualVec::constant(1.0) + ga2 * ga2 * a4_sq)
                             * (-ga2 * ga2 * a4_sq).exp()
-                            / (Dual::constant(1.0) + ga2 * 3.600612059 / rsa).sqrt();
+                            / (DualVec::constant(1.0) + ga2 * 3.600612059 / rsa).sqrt();
                         let den_aa = (kss0 * fss) * (kss0 * fss);
                         let mu_aa = rsa * c1 / den_aa.max_val(1e-60);
                         let fa_den = rsa.sqrt() * 0.939016 + rsa * 1.733170;
                         let f_fac = (-(rsa * rsa) / (fa_den * fa_den)).exp();
-                        let term2 = f_eab(mu_aa) * f_fac * (Dual::constant(1.0) + zp) * 0.5;
+                        let term2 = f_eab(mu_aa) * f_fac * (DualVec::constant(1.0) + zp) * 0.5;
                         term1 + term2
                     };
                     eval_branch(ra, saa, z) + eval_branch(rb, sbb, -z)
                 }
                 ExtraCorrKind::Chachiyo => {
                     // LDA_C_CHACHIYO_MOD: a0=-0.01554535, b0=c0=20.4562557, a1=-0.007772675, b1=c1=27.4203609
-                    let ec0 = (Dual::constant(20.4562557) / rs + Dual::constant(20.4562557) / (rs * rs))
+                    let ec0 = (DualVec::constant(20.4562557) / rs + DualVec::constant(20.4562557) / (rs * rs))
                         .ln_1p()
                         * (-0.01554535);
-                    let ec = if z.val == 0.0 && z.der == 0.0 {
+                    let ec = if z.val == 0.0 && z.der.iter().all(|&d| d == 0.0) {
                         ec0
                     } else {
-                        let ec1 = (Dual::constant(27.4203609) / rs + Dual::constant(27.4203609) / (rs * rs))
+                        let ec1 = (DualVec::constant(27.4203609) / rs + DualVec::constant(27.4203609) / (rs * rs))
                             .ln_1p()
                             * (-0.007772675);
-                        let spin_f = (Dual::constant(1.0) - mphi_dual(z).powi(3)) * 2.0;
+                        let spin_f = (DualVec::constant(1.0) - mphi_dv(z).powi(3)) * 2.0;
                         ec0 + (ec1 - ec0) * spin_f
                     };
                     let cha_t2 = xt2 * rtot.cbrt() * ((PI / 3.0).cbrt() / 16.0);
-                    ec * (cha_t2 + 1.0).pow_dual(Dual::constant(0.06672632) / ec)
+                    ec * (cha_t2 + 1.0).pow_dual(DualVec::constant(0.06672632) / ec)
                 }
                 ExtraCorrKind::Ccdf => {
                     let s_tot = xt * xt2s();
@@ -534,10 +529,10 @@ impl GgaFunctional for ExtraGgaCorrelation {
                 ExtraCorrKind::PbeErfGws => {
                     let omega = 0.5;
                     let gamma = (1.0 - 2.0_f64.ln()) / (PI * PI);
-                    let ec_sr = PmgbCorrelation::eval_pmgb_dual(rs, z, omega, true);
-                    let ec_pw = PmgbCorrelation::f_pw_dual(rs, z, false);
+                    let ec_sr = PmgbCorrelation::eval_pmgb_dv(rs, z, omega, true);
+                    let ec_pw = pw92_std_dv(rs, z);
                     let beta = (ec_sr / ec_pw).powf(2.78) * BETA_PBE;
-                    let phi = mphi_dual(z);
+                    let phi = mphi_dv(z);
                     let phi3 = phi.powi(3);
                     let t2 = tt2_dual(rtot, z, stot);
                     let e_val = (-ec_sr / (phi3 * gamma)).expm1();
@@ -560,22 +555,22 @@ impl GgaFunctional for ExtraGgaCorrelation {
                     let gammax = 0.2195149727645171 / 0.8040;
                     let gammac = 1.0 / BETA_PBE;
                     let ax = 0.25;
-                    let mut ex_vol = Dual::constant(0.0);
-                    let mut grad_sum = Dual::constant(0.0);
+                    let mut ex_vol = DualVec::constant(0.0);
+                    let mut grad_sum = DualVec::constant(0.0);
                     for (r, s) in [(ra, saa), (rb, sbb)] {
                         if r.val <= MIN_DENSITY { continue; }
                         let s2 = (X2S_SPIN * X2S_SPIN) * s / r.powf(8.0 / 3.0);
                         let ux = (s2 * gammax) / (s2 * gammax + 1.0);
                         let fx = eval_case21_bspline_dual(ux, &CX);
-                        ex_vol = ex_vol + r.powf(4.0 / 3.0) * fx * c_spin_x;
+                        ex_vol += r.powf(4.0 / 3.0) * fx * c_spin_x;
                         if s.val > 0.0 {
-                            grad_sum = grad_sum + s.sqrt();
+                            grad_sum += s.sqrt();
                         }
                     }
-                    let phi = mphi_dual(z);
+                    let phi = mphi_dv(z);
                     let phi3 = phi.powi(3);
                     let t_c = grad_sum * (PI / 3.0).powf(1.0 / 6.0) / (rtot.powf(7.0 / 6.0) * phi * 4.0);
-                    let ec_pw = PmgbCorrelation::f_pw_dual(rs, z, true);
+                    let ec_pw = pw92_mod_dv(rs, z);
                     let num_uc = -phi3 * t_c * t_c;
                     let uc = num_uc / (num_uc + ec_pw * gammac);
                     let fc = eval_case21_bspline_dual(uc, &CC);
@@ -584,15 +579,5 @@ impl GgaFunctional for ExtraGgaCorrelation {
             };
             rtot * eps
         });
-    }
-}
-
-trait DualMaxExt {
-    fn max_val(self, floor: f64) -> Dual;
-}
-impl DualMaxExt for Dual {
-    #[inline(always)]
-    fn max_val(self, floor: f64) -> Dual {
-        if self.val < floor { Dual::constant(floor) } else { self }
     }
 }

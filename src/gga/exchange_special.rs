@@ -10,12 +10,12 @@
 
 use std::f64::consts::PI;
 
-use crate::autodiff::Dual;
+use crate::autodiff::{Dual, DualVec};
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{CX_SLATER, GL16_W, GL16_X, MIN_DENSITY, RS_FACTOR, X_FACTOR_C};
-use crate::gga::{eval_gga_from_spin_dual, eval_gga_x_from_fx_s2, X2S_SPIN_SQ};
+use crate::common::{attenuation_erf_dv, rs_3d_dv};
 use crate::lda::erf_x::ErfLdaExchange;
-use crate::lda::rs_3d_dual;
+use crate::gga::{eval_gga_from_spin_dv, eval_gga_x_from_fx_s2, X2S_SPIN_SQ};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 
@@ -107,24 +107,24 @@ impl GgaFunctional for N12Exchange {
         let cc = self.cc;
         let c_spin = -CX_SLATER * 2.0_f64.powf(1.0 / 3.0);
         let inv_rs_om = 1.0 / (RS_FACTOR * 2.5);
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
-            let mut sum = Dual::constant(0.0);
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
+            let mut sum = DualVec::constant(0.0);
             for (r, s) in [(ra, saa), (rb, sbb)] {
                 if r.val <= MIN_DENSITY { continue; }
                 let x2 = s / r.powf(8.0 / 3.0);
                 let gx = x2 * 0.004;
                 let ux = gx / (gx + 1.0);
-                let rss = rs_3d_dual(r);
-                let vx = Dual::constant(1.0) / (rss * inv_rs_om + 1.0);
-                let mut f = Dual::constant(0.0);
-                let mut vp = Dual::constant(1.0);
+                let rss = rs_3d_dv(r);
+                let vx = DualVec::constant(1.0) / (rss * inv_rs_om + 1.0);
+                let mut f = DualVec::constant(0.0);
+                let mut vp = DualVec::constant(1.0);
                 for row in &cc {
-                    let poly = Dual::constant(row[0])
-                        + ux * (Dual::constant(row[1]) + ux * (Dual::constant(row[2]) + ux * row[3]));
-                    f = f + poly * vp;
-                    vp = vp * vx;
+                    let poly = DualVec::constant(row[0])
+                        + ux * (DualVec::constant(row[1]) + ux * (DualVec::constant(row[2]) + ux * row[3]));
+                    f += poly * vp;
+                    vp *= vx;
                 }
-                sum = sum + r.powf(4.0 / 3.0) * f * c_spin;
+                sum += r.powf(4.0 / 3.0) * f * c_spin;
             }
             sum
         });
@@ -162,20 +162,20 @@ impl GgaFunctional for Ft97Exchange {
     fn eval_exc_vxc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: Option<&mut [f64]>, vrho: Option<&mut [f64]>, vsigma: Option<&mut [f64]>) {
         let (b0, b1, b2) = (self.beta0, self.beta1, self.beta2);
         let c_spin = -CX_SLATER * 2.0_f64.powf(1.0 / 3.0);
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
-            let mut sum = Dual::constant(0.0);
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
+            let mut sum = DualVec::constant(0.0);
             for (r, s) in [(ra, saa), (rb, sbb)] {
                 if r.val <= MIN_DENSITY { continue; }
                 let x2 = s / r.powf(8.0 / 3.0);
                 let beta = if b1 == 0.0 {
-                    Dual::constant(b0)
+                    DualVec::constant(b0)
                 } else {
-                    Dual::constant(b0) + (s * b1) / (s + b2)
+                    DualVec::constant(b0) + (s * b1) / (s + b2)
                 };
                 let asinh_x2 = x2.asinh();
-                let denom = (Dual::constant(1.0) + x2 * beta * beta * asinh_x2 * asinh_x2 * 9.0).sqrt() * X_FACTOR_C;
-                let fx = Dual::constant(1.0) + beta * x2 / denom;
-                sum = sum + r.powf(4.0 / 3.0) * fx * c_spin;
+                let denom = (DualVec::constant(1.0) + x2 * beta * beta * asinh_x2 * asinh_x2 * 9.0).sqrt() * X_FACTOR_C;
+                let fx = DualVec::constant(1.0) + beta * x2 / denom;
+                sum += r.powf(4.0 / 3.0) * fx * c_spin;
             }
             sum
         });
@@ -281,18 +281,18 @@ impl GgaFunctional for CamS12Exchange {
         let a_fac = (self.cam_omega / (6.0 * 2.0_f64.cbrt())) * (3.0 / PI).powf(2.0 / 3.0);
         let (pa, pb, pc, pd, pe) = (self.a, self.b, self.c, self.d, self.e);
         let (ca, cb) = (self.cam_alpha, self.cam_beta);
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
-            let mut sum = Dual::constant(0.0);
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
+            let mut sum = DualVec::constant(0.0);
             for (r, s) in [(ra, saa), (rb, sbb)] {
                 if r.val <= MIN_DENSITY { continue; }
                 let p = s / r.powf(8.0 / 3.0);
                 let u1 = p * pc + p * p * pd;
                 let u2 = p * pe;
-                let f_enh = Dual::constant(pa) + (u1 / (u1 + 1.0)) * (u2 / (u2 + 1.0)) * pb;
+                let f_enh = DualVec::constant(pa) + (u1 / (u1 + 1.0)) * (u2 / (u2 + 1.0)) * pb;
                 let a_arg = f_enh.sqrt() * a_fac / r.cbrt();
-                let att = ErfLdaExchange::attenuation_erf_dual(a_arg);
-                let fx = f_enh * (Dual::constant(1.0 - ca) - att * cb);
-                sum = sum + r.powf(4.0 / 3.0) * fx * c_spin;
+                let att = attenuation_erf_dv(a_arg);
+                let fx = f_enh * (DualVec::constant(1.0 - ca) - att * cb);
+                sum += r.powf(4.0 / 3.0) * fx * c_spin;
             }
             sum
         });
@@ -327,26 +327,26 @@ impl GgaFunctional for PbeErfGwsExchange {
         let b_pbe = 0.2195149727645171;
         let ax = 19.0;
         let b0 = 7.0 / 81.0;
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
-            let mut sum = Dual::constant(0.0);
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
+            let mut sum = DualVec::constant(0.0);
             for (r, s) in [(ra, saa), (rb, sbb)] {
                 if r.val <= MIN_DENSITY { continue; }
                 let kf = (r * (6.0 * PI * PI)).cbrt();
-                let mu_t = Dual::constant(omega) / (kf * 2.0);
-                let att = ErfLdaExchange::attenuation_erf_dual(mu_t);
+                let mu_t = DualVec::constant(omega) / (kf * 2.0);
+                let att = attenuation_erf_dv(mu_t);
                 let mu2 = mu_t * mu_t;
                 let num = if mu_t.val < 0.05 {
-                    Dual::constant(-14.0) + mu2 * 144.0
+                    DualVec::constant(-14.0) + mu2 * 144.0
                 } else {
-                    let c1 = Dual::constant(1.0) + mu2 * 22.0 + mu2 * mu2 * 144.0;
-                    (mu2 * 72.0 - 7.0) * 2.0 - c1 * (Dual::constant(-0.25) / mu2).exp() / mu2
+                    let c1 = DualVec::constant(1.0) + mu2 * 22.0 + mu2 * mu2 * 144.0;
+                    (mu2 * 72.0 - 7.0) * 2.0 - c1 * (DualVec::constant(-0.25) / mu2).exp() / mu2
                 };
                 let b_val = -num / (att * 162.0);
                 let b_mod = b_val * (-mu2 * ax).exp() * (b_pbe / b0);
                 let s2 = X2S_SPIN_SQ * s / r.powf(8.0 / 3.0);
-                let fx = Dual::constant(1.0) + (b_mod * s2 * kappa) / (b_mod * s2 + kappa);
-                let e_sr_lda = ErfLdaExchange::eval_channel_dual_omega(r, omega);
-                sum = sum + e_sr_lda * fx;
+                let fx = DualVec::constant(1.0) + (b_mod * s2 * kappa) / (b_mod * s2 + kappa);
+                let e_sr_lda = ErfLdaExchange::eval_channel_dv_omega(r, omega);
+                sum += e_sr_lda * fx;
             }
             sum
         });
@@ -508,24 +508,24 @@ impl GgaFunctional for Gga2dExchange {
     fn eval_exc_vxc(&self, np: usize, rho: &[f64], sigma: &[f64], zk: Option<&mut [f64]>, vrho: Option<&mut [f64]>, vsigma: Option<&mut [f64]>) {
         let id = self.id;
         // 2D spin-channel LDA exchange density: -X_FACTOR_2D_C * n^(3/2) with x^2 = sigma / n^3
-        eval_gga_from_spin_dual(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
-            let mut sum = Dual::constant(0.0);
+        eval_gga_from_spin_dv(self.spin, np, rho, sigma, zk, vrho, vsigma, |ra, rb, saa, _sab, sbb| {
+            let mut sum = DualVec::constant(0.0);
             for (r, s) in [(ra, saa), (rb, sbb)] {
                 if r.val <= MIN_DENSITY { continue; }
                 let p = s / r.powi(3);
                 let fx = match id {
                     ids::XC_GGA_X_2D_B86_MGC => {
-                        Dual::constant(1.0)
+                        DualVec::constant(1.0)
                             + (p * (0.003317 / X_FACTOR_2D_C)) / (p * 0.008323 + 1.0).powf(0.75)
                     }
                     ids::XC_GGA_X_2D_B88 => {
                         let xas = if p.val < 1e-8 {
-                            p * (Dual::constant(1.0) - p / 6.0 + p * p * (3.0 / 40.0))
+                            p * (DualVec::constant(1.0) - p / 6.0 + p * p * (3.0 / 40.0))
                         } else {
                             let x = p.sqrt();
                             x * x.asinh()
                         };
-                        Dual::constant(1.0) + (p * (0.007 / X_FACTOR_2D_C)) / (xas * (8.0 * 0.007) + 1.0)
+                        DualVec::constant(1.0) + (p * (0.007 / X_FACTOR_2D_C)) / (xas * (8.0 * 0.007) + 1.0)
                     }
                     ids::XC_GGA_X_2D_B86 => {
                         (p * 0.002105 + 1.0) / (p * 0.000119 + 1.0)
@@ -534,11 +534,11 @@ impl GgaFunctional for Gga2dExchange {
                         let t = p * (X2S_2D * X2S_2D);
                         let kappa = 0.4604;
                         let mu = 0.354546875;
-                        Dual::constant(1.0) + (t * (kappa * mu)) / (t * mu + kappa)
+                        DualVec::constant(1.0) + (t * (kappa * mu)) / (t * mu + kappa)
                     }
-                    _ => Dual::constant(1.0),
+                    _ => DualVec::constant(1.0),
                 };
-                sum = sum - r.powf(1.5) * fx * X_FACTOR_2D_C;
+                sum -= r.powf(1.5) * fx * X_FACTOR_2D_C;
             }
             sum
         });

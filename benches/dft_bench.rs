@@ -8,8 +8,12 @@ use rustxc::parallel::{par_eval_gga_exc_vxc, par_eval_lda_exc_vxc, par_eval_mgga
 use rustxc::prelude::*;
 
 fn main() {
-    let np = 250_000;
-    let iters = 5;
+    let default_np = if cfg!(debug_assertions) { 2_000 } else { 250_000 };
+    let np: usize = std::env::var("RUSTXC_BENCH_NP")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(default_np);
+    let iters: usize = if cfg!(debug_assertions) { 1 } else { 5 };
 
     let mut rho = Vec::with_capacity(np);
     let mut sigma = Vec::with_capacity(np);

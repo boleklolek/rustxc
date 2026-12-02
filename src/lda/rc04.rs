@@ -17,22 +17,11 @@ const CC: f64 = 3.177037;
 const DD: f64 = 0.897889;
 
 #[inline(always)]
-pub(crate) fn rc04_dual(rs: Dual, zeta: Dual) -> Dual {
-    let phi = if zeta.val == 0.0 && zeta.der == 0.0 {
-        Dual::constant(1.0)
-    } else {
-        let opz = if 1.0 + zeta.val <= 1e-15 {
-            Dual::constant(0.0)
-        } else {
-            (zeta + 1.0).powf(2.0 / 3.0)
-        };
-        let omz = if 1.0 - zeta.val <= 1e-15 {
-            Dual::constant(0.0)
-        } else {
-            (Dual::constant(1.0) - zeta).powf(2.0 / 3.0)
-        };
-        (opz + omz) * 0.5
-    };
+pub(crate) fn rc04_dv<const N: usize>(
+    rs: crate::autodiff::DualVec<N>,
+    zeta: crate::autodiff::DualVec<N>,
+) -> crate::autodiff::DualVec<N> {
+    let phi = crate::common::mphi_dv(zeta);
     let phi3 = phi * phi * phi;
     phi3 * ((rs * CC + BB).atan() * AA + DD) / rs
 }

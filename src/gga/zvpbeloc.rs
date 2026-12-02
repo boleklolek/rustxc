@@ -11,7 +11,7 @@ use crate::autodiff::DualVec;
 use crate::catalog_generated::{ids, lookup_info_by_id};
 use crate::constants::{MIN_DENSITY, MIN_GRADIENT};
 use crate::lda::pw92::PARAMS_PW_MOD;
-use crate::mgga::common::{g_pw92_dv, mphi_dv, pw92_mod_dv, rs_3d_dv};
+use crate::common::{g_pw92_dv, mphi_dv, pw92_mod_dv, rs_3d_dv};
 use crate::traits::{Functional, GgaFunctional};
 use crate::types::{FunctionalInfo, Spin};
 

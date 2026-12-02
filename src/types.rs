@@ -140,7 +140,7 @@ impl DerivativeFlags {
 
 /// Metadata and bibliographic reference for a functional
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FunctionalInfo {
     /// LibXC functional ID number (e.g. 1 for XC_LDA_X, 101 for XC_GGA_X_PBE)
     pub id: i32,

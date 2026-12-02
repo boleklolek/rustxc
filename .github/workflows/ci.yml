@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (library, deny warnings)
+        run: cargo clippy --lib -- -D warnings
+
+      - name: Check without default features (no rayon)
+        run: cargo check --no-default-features
+
+      - name: Check with serde feature
+        run: cargo check --all-features
+
+      - name: Run full test suite
+        run: cargo test --all-targets
