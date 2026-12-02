@@ -7,7 +7,7 @@ use crate::registry::FunctionalInstance;
 use crate::traits::MggaLxcOut;
 use crate::types::Spin;
 
-use super::{ffi_guard, mask_below_dens_threshold, XcFuncType, XC_POLARIZED};
+use super::{checked_f64_len, ffi_guard, mask_below_dens_threshold, XcFuncType, XC_POLARIZED};
 
 #[inline]
 unsafe fn opt_mut<'a>(ptr: *mut c_double, len: usize) -> Option<&'a mut [f64]> {
@@ -30,7 +30,7 @@ pub unsafe extern "C" fn xc_lda_lxc(
     v4rho4: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || v4rho4.is_null() || np == 0 {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || v4rho4.is_null() || !checked_f64_len(np, 5) {
             return;
         }
         let pol = (*p).spin == XC_POLARIZED;
@@ -65,7 +65,7 @@ pub unsafe extern "C" fn xc_gga_lxc(
     v4sigma4: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || np == 0 {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || !checked_f64_len(np, 24) {
             return;
         }
         let pol = (*p).spin == XC_POLARIZED;
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn xc_mgga_lxc(
     v4tau4: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || np == 0 {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || !checked_f64_len(np, 24) {
             return;
         }
         let pol = (*p).spin == XC_POLARIZED;

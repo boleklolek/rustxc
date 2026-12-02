@@ -560,3 +560,57 @@ fn test_c_abi_lxc_lda_gga_mgga() {
         xc_func_free(p);
     }
 }
+
+#[test]
+fn test_ffi_security_hardening() {
+    use rustxc::ffi::{xc_free_name, xc_gga_kxc, xc_lda_kxc, xc_lda_lxc};
+
+    unsafe {
+        let p = xc_func_alloc();
+        assert_eq!(xc_func_init(p, 402, XC_UNPOLARIZED), 0);
+
+        // 1. Overflowing np (usize::MAX) and np == 0 must safely no-op without UB/crash
+        let rho = [0.5_f64];
+        let sig = [0.1_f64];
+        let mut out = [42.0_f64];
+        xc_lda_exc(p, usize::MAX, rho.as_ptr(), out.as_mut_ptr());
+        xc_lda_fxc(p, usize::MAX, rho.as_ptr(), out.as_mut_ptr());
+        xc_lda_kxc(p, usize::MAX, rho.as_ptr(), out.as_mut_ptr());
+        xc_lda_lxc(p, usize::MAX, rho.as_ptr(), out.as_mut_ptr());
+        xc_gga_exc(p, 0, rho.as_ptr(), sig.as_ptr(), out.as_mut_ptr());
+        xc_gga_kxc(
+            p,
+            usize::MAX,
+            rho.as_ptr(),
+            sig.as_ptr(),
+            out.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        assert_eq!(out[0], 42.0);
+
+        // 2. Non-finite ext_params and thresholds must be rejected (value unchanged)
+        let orig_a0 = xc_func_get_ext_params_name(p, c"_a0".as_ptr());
+        xc_func_set_ext_params_name(p, c"_a0".as_ptr(), f64::NAN);
+        xc_func_set_ext_params_name(p, c"_a0".as_ptr(), f64::INFINITY);
+        assert_eq!(xc_func_get_ext_params_name(p, c"_a0".as_ptr()), orig_a0);
+
+        let bad_pars = [f64::NAN, 0.72, 0.81];
+        xc_func_set_ext_params(p, bad_pars.as_ptr());
+        assert_eq!(xc_func_get_ext_params_name(p, c"_a0".as_ptr()), orig_a0);
+
+        xc_func_set_dens_threshold(p, f64::NAN);
+        xc_func_set_dens_threshold(p, f64::INFINITY);
+        xc_gga_exc(p, 1, rho.as_ptr(), sig.as_ptr(), out.as_mut_ptr());
+        assert!(out[0].is_finite() && out[0] != 0.0);
+
+        // 3. Null safety on free/end
+        xc_free_name(std::ptr::null_mut());
+        xc_func_end(std::ptr::null_mut());
+        xc_func_free(std::ptr::null_mut());
+
+        xc_func_end(p);
+        xc_func_free(p);
+    }
+}

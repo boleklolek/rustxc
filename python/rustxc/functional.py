@@ -363,12 +363,22 @@ class RustXCFunctional:
         return [float(self._lib.xc_func_info_get_ext_params_default_value(self._info_ptr, i)) for i in range(n)]
 
     def set_ext_params(self, values: Sequence[float]) -> None:
-        arr, ptr = _as_c_f64(np.asarray(values, dtype=np.float64))
-        _ = arr
+        arr = np.ascontiguousarray(np.asarray(values, dtype=np.float64))
+        expected = int(self._lib.xc_func_info_get_n_ext_params(self._info_ptr))
+        if arr.size != expected:
+            raise ValueError(
+                f"Expected {expected} external parameters, got {arr.size}"
+            )
+        if not np.all(np.isfinite(arr)):
+            raise ValueError("External parameters must all be finite numbers")
+        ptr = arr.ctypes.data_as(_c_double_p)
         self._lib.xc_func_set_ext_params(self._func_ptr, ptr)
 
     def set_ext_params_name(self, name: str, val: float) -> None:
-        self._lib.xc_func_set_ext_params_name(self._func_ptr, name.encode("utf-8"), float(val))
+        fval = float(val)
+        if not np.isfinite(fval):
+            raise ValueError("External parameter value must be finite")
+        self._lib.xc_func_set_ext_params_name(self._func_ptr, name.encode("utf-8"), fval)
 
     def get_ext_param_value(self, key: Union[int, str]) -> float:
         if isinstance(key, int):
@@ -433,7 +443,10 @@ class RustXCFunctional:
 
         elif fam in (XC_FAMILY_GGA, XC_FAMILY_HYB_GGA):
             sig_arr, sig_p = _as_c_f64(inp["sigma"])
-            _ = sig_arr
+            if sig_arr.size != npts * sch:
+                raise ValueError(
+                    f"sigma size {sig_arr.size} does not match expected {npts * sch} (npts={npts}, sch={sch})"
+                )
             if do_exc and do_vxc:
                 zk, zk_p = _alloc_out(npts, 1)
                 vr, vr_p = _alloc_out(npts, nch)
@@ -494,11 +507,21 @@ class RustXCFunctional:
         elif fam in (XC_FAMILY_MGGA, XC_FAMILY_HYB_MGGA):
             sig_arr, sig_p = _as_c_f64(inp["sigma"])
             tau_arr, tau_p = _as_c_f64(inp["tau"])
-            _ = (sig_arr, tau_arr)
+            if sig_arr.size != npts * sch:
+                raise ValueError(
+                    f"sigma size {sig_arr.size} does not match expected {npts * sch} (npts={npts}, sch={sch})"
+                )
+            if tau_arr.size != npts * nch:
+                raise ValueError(
+                    f"tau size {tau_arr.size} does not match expected {npts * nch} (npts={npts}, nch={nch})"
+                )
             has_lapl = "lapl" in inp and inp["lapl"] is not None
             if has_lapl:
                 lapl_arr, lapl_p = _as_c_f64(inp["lapl"])
-                _ = lapl_arr
+                if lapl_arr.size != npts * nch:
+                    raise ValueError(
+                        f"lapl size {lapl_arr.size} does not match expected {npts * nch} (npts={npts}, nch={nch})"
+                    )
             else:
                 lapl_p = _c_double_p()
 

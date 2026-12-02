@@ -23,6 +23,16 @@ fn ffi_guard<T>(default: T, f: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(default)
 }
 
+/// Validates that `np > 0` and `np * max_mult * size_of::<f64>() <= isize::MAX`
+/// without integer wraparound, preventing UB in `slice::from_raw_parts(_mut)`.
+#[inline(always)]
+pub(super) fn checked_f64_len(np: usize, max_mult: usize) -> bool {
+    np > 0
+        && np
+            .checked_mul(max_mult)
+            .is_some_and(|n| n <= (isize::MAX as usize) / std::mem::size_of::<f64>())
+}
+
 use crate::constants::MIN_DENSITY;
 use crate::ext_params_generated::lookup_ext_params;
 use crate::registry::{create_functional, FunctionalInstance};
@@ -62,22 +72,24 @@ pub const XC_POLARIZED: c_int = 2;
 /// The returned pointer must be freed with `xc_func_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_alloc() -> *mut XcFuncType {
-    Box::into_raw(Box::new(XcFuncType {
-        functional_id: 0,
-        spin: 0,
-        instance: std::ptr::null_mut(),
-        info: XcFuncInfoType { functional_id: 0 },
-        dens_threshold: MIN_DENSITY,
-        zeta_threshold: 0.0,
-        sigma_threshold: 0.0,
-        tau_threshold: 0.0,
-        enforce_fhc: 1,
-        cam_omega: 0.0,
-        cam_alpha: 0.0,
-        cam_beta: 0.0,
-        exx_coef: 0.0,
-        ext_params: std::ptr::null_mut(),
-    }))
+    ffi_guard(std::ptr::null_mut(), || {
+        Box::into_raw(Box::new(XcFuncType {
+            functional_id: 0,
+            spin: 0,
+            instance: std::ptr::null_mut(),
+            info: XcFuncInfoType { functional_id: 0 },
+            dens_threshold: MIN_DENSITY,
+            zeta_threshold: 0.0,
+            sigma_threshold: 0.0,
+            tau_threshold: 0.0,
+            enforce_fhc: 1,
+            cam_omega: 0.0,
+            cam_alpha: 0.0,
+            cam_beta: 0.0,
+            exx_coef: 0.0,
+            ext_params: std::ptr::null_mut(),
+        }))
+    })
 }
 
 /// Frees an allocated functional handle and its resources
@@ -86,10 +98,12 @@ pub unsafe extern "C" fn xc_func_alloc() -> *mut XcFuncType {
 /// `p` must be a valid pointer returned by `xc_func_alloc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_free(p: *mut XcFuncType) {
-    if !p.is_null() {
-        xc_func_end(p);
-        let _ = Box::from_raw(p);
-    }
+    ffi_guard((), || {
+        if !p.is_null() {
+            xc_func_end(p);
+            let _ = Box::from_raw(p);
+        }
+    });
 }
 
 /// Initializes a functional given its LibXC ID and spin mode
@@ -152,16 +166,18 @@ pub unsafe extern "C" fn xc_func_init(
 /// `p` must point to valid `XcFuncType` memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_end(p: *mut XcFuncType) {
-    if !p.is_null() {
-        if !(*p).instance.is_null() {
-            let _ = Box::from_raw((*p).instance);
-            (*p).instance = std::ptr::null_mut();
+    ffi_guard((), || {
+        if !p.is_null() {
+            if !(*p).instance.is_null() {
+                let _ = Box::from_raw((*p).instance);
+                (*p).instance = std::ptr::null_mut();
+            }
+            if !(*p).ext_params.is_null() {
+                let _ = Box::from_raw((*p).ext_params);
+                (*p).ext_params = std::ptr::null_mut();
+            }
         }
-        if !(*p).ext_params.is_null() {
-            let _ = Box::from_raw((*p).ext_params);
-            (*p).ext_params = std::ptr::null_mut();
-        }
-    }
+    });
 }
 
 /// Zeroes outputs at grid points where total density $\rho \le \text{dens\_threshold}$.
@@ -174,10 +190,13 @@ unsafe fn mask_below_dens_threshold(
     bufs: &[(*mut c_double, usize)],
 ) {
     let thresh = (*p).dens_threshold;
-    if thresh <= MIN_DENSITY {
+    if !thresh.is_finite() || thresh <= MIN_DENSITY {
         return;
     }
     let ch = spin.channels();
+    if !checked_f64_len(np, ch) {
+        return;
+    }
     let rho_s = slice::from_raw_parts(rho, np * ch);
     for i in 0..np {
         let rtot = match spin {
@@ -186,7 +205,7 @@ unsafe fn mask_below_dens_threshold(
         };
         if rtot <= thresh {
             for &(ptr, mult) in bufs {
-                if !ptr.is_null() {
+                if !ptr.is_null() && checked_f64_len(np, mult) {
                     let s = slice::from_raw_parts_mut(ptr, np * mult);
                     s[i * mult..(i + 1) * mult].fill(0.0);
                 }
@@ -200,17 +219,19 @@ unsafe fn mask_below_dens_threshold(
 /// `name` must be a null-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_functional_get_number(name: *const c_char) -> c_int {
-    if name.is_null() {
-        return -1;
-    }
-    let c_str = match std::ffi::CStr::from_ptr(name).to_str() {
-        Ok(s) => s,
-        Err(_) => return -1,
-    };
-    match crate::catalog_generated::lookup_info_by_name(c_str) {
-        Some(info) => info.id,
-        None => -1,
-    }
+    ffi_guard(-1, || {
+        if name.is_null() {
+            return -1;
+        }
+        let c_str = match std::ffi::CStr::from_ptr(name).to_str() {
+            Ok(s) => s,
+            Err(_) => return -1,
+        };
+        match crate::catalog_generated::lookup_info_by_name(c_str) {
+            Some(info) => info.id,
+            None => -1,
+        }
+    })
 }
 
 /// Returns the family and relative number for a given functional ID

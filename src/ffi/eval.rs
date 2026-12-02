@@ -7,7 +7,7 @@ use std::ptr;
 use std::slice;
 
 use crate::registry::FunctionalInstance;
-use super::{ffi_guard, mask_below_dens_threshold, XcFuncType};
+use super::{checked_f64_len, ffi_guard, mask_below_dens_threshold, XcFuncType};
 
 /// Evaluates LDA energy density $\epsilon$
 ///
@@ -21,7 +21,7 @@ pub unsafe extern "C" fn xc_lda_exc(
     zk: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || zk.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || zk.is_null() || !checked_f64_len(np, 3) {
             return;
         }
 
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn xc_lda_exc_vxc(
     vrho: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || !checked_f64_len(np, 3) {
             return;
         }
 
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn xc_gga_exc(
     zk: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || zk.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || zk.is_null() || !checked_f64_len(np, 3) {
             return;
         }
 
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn xc_gga_exc_vxc(
     vsigma: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || !checked_f64_len(np, 3) {
             return;
         }
 
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn xc_mgga_exc_vxc(
     vtau: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || !checked_f64_len(np, 3) {
             return;
         }
 

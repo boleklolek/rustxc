@@ -7,7 +7,7 @@ use std::slice;
 
 use crate::registry::FunctionalInstance;
 use crate::types::Spin;
-use super::{ffi_guard, mask_below_dens_threshold, XcFuncType};
+use super::{checked_f64_len, ffi_guard, mask_below_dens_threshold, XcFuncType};
 
 /// Evaluates LDA 2nd derivatives (`v2rho2`).
 ///
@@ -21,7 +21,7 @@ pub unsafe extern "C" fn xc_lda_fxc(
     v2rho2: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || v2rho2.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || v2rho2.is_null() || !checked_f64_len(np, 3) {
             return;
         }
         let instance = &*(*p).instance;
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn xc_gga_fxc(
     v2sigma2: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || !checked_f64_len(np, 6) {
             return;
         }
         let instance = &*(*p).instance;
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn xc_mgga_fxc(
     v2tau2: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || tau.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || tau.is_null() || !checked_f64_len(np, 6) {
             return;
         }
         let instance = &*(*p).instance;

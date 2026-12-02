@@ -335,15 +335,25 @@ pub fn mgga_kxc_fd<F: MggaFunctional + ?Sized>(
     let mut t_buf = [0.0; 2 * CHUNK];
     let mut h_buf = [0.0; CHUNK];
 
-    // Buffers for +h and -h fxc evaluations (10 Hessian blocks)
+    // Heap-backed buffers for +h and -h fxc evaluations (avoids ~170 KB stack frames
+    // on constrained worker threads, e.g. musl 128 KB stacks or nested lxc calls)
     let mut b_p = (
-        [0.0; 3 * CHUNK], [0.0; 6 * CHUNK], [0.0; 4 * CHUNK], [0.0; 4 * CHUNK], [0.0; 6 * CHUNK],
-        [0.0; 6 * CHUNK], [0.0; 6 * CHUNK], [0.0; 3 * CHUNK], [0.0; 4 * CHUNK], [0.0; 3 * CHUNK],
+        vec![0.0; 3 * CHUNK], vec![0.0; 6 * CHUNK], vec![0.0; 4 * CHUNK], vec![0.0; 4 * CHUNK], vec![0.0; 6 * CHUNK],
+        vec![0.0; 6 * CHUNK], vec![0.0; 6 * CHUNK], vec![0.0; 3 * CHUNK], vec![0.0; 4 * CHUNK], vec![0.0; 3 * CHUNK],
     );
     let mut b_m = (
-        [0.0; 3 * CHUNK], [0.0; 6 * CHUNK], [0.0; 4 * CHUNK], [0.0; 4 * CHUNK], [0.0; 6 * CHUNK],
-        [0.0; 6 * CHUNK], [0.0; 6 * CHUNK], [0.0; 3 * CHUNK], [0.0; 4 * CHUNK], [0.0; 3 * CHUNK],
+        vec![0.0; 3 * CHUNK], vec![0.0; 6 * CHUNK], vec![0.0; 4 * CHUNK], vec![0.0; 4 * CHUNK], vec![0.0; 6 * CHUNK],
+        vec![0.0; 6 * CHUNK], vec![0.0; 6 * CHUNK], vec![0.0; 3 * CHUNK], vec![0.0; 4 * CHUNK], vec![0.0; 3 * CHUNK],
     );
+
+    // Derivatives of the fxc blocks wrt each variable (allocated once per call)
+    let mut dr2 = vec![[[0.0_f64; 3]; 9]; CHUNK];
+    let mut drs = vec![[[0.0_f64; 6]; 9]; CHUNK];
+    let mut drl = vec![[[0.0_f64; 4]; 9]; CHUNK];
+    let mut ds2 = vec![[[0.0_f64; 6]; 9]; CHUNK];
+    let mut dsl_t = vec![[[0.0_f64; 6]; 2]; CHUNK];
+    let mut dl2 = vec![[[0.0_f64; 3]; 9]; CHUNK];
+    let mut dt2 = vec![[[0.0_f64; 3]; 9]; CHUNK];
 
     let mut offset = 0;
     while offset < np {
@@ -354,14 +364,6 @@ pub fn mgga_kxc_fd<F: MggaFunctional + ?Sized>(
         let l_base = lapl.map(|a| &a[offset * nch..(offset + len) * nch]);
 
         let nvars = if spin == Spin::Polarized { 9 } else { 4 };
-        // Derivatives of the fxc blocks wrt each variable (stored only for this chunk)
-        let mut dr2 = [[[0.0_f64; 3]; 9]; CHUNK];
-        let mut drs = [[[0.0_f64; 6]; 9]; CHUNK];
-        let mut drl = [[[0.0_f64; 4]; 9]; CHUNK];
-        let mut ds2 = [[[0.0_f64; 6]; 9]; CHUNK];
-        let mut dsl_t = [[[0.0_f64; 6]; 2]; CHUNK];
-        let mut dl2 = [[[0.0_f64; 3]; 9]; CHUNK];
-        let mut dt2 = [[[0.0_f64; 3]; 9]; CHUNK];
 
         for var in 0..nvars {
             let is_lapl_var = match spin {

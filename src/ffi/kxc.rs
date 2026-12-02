@@ -8,7 +8,7 @@ use std::slice;
 use crate::registry::FunctionalInstance;
 use crate::traits::MggaKxcOut;
 use crate::types::Spin;
-use super::{ffi_guard, mask_below_dens_threshold, XcFuncType};
+use super::{checked_f64_len, ffi_guard, mask_below_dens_threshold, XcFuncType};
 
 /// Evaluates LDA 3rd derivatives (`v3rho3`: 1 per point unpol, 4 per point pol).
 ///
@@ -22,7 +22,7 @@ pub unsafe extern "C" fn xc_lda_kxc(
     v3rho3: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || v3rho3.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || v3rho3.is_null() || !checked_f64_len(np, 4) {
             return;
         }
         let instance = &*(*p).instance;
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn xc_gga_kxc(
     v3sigma3: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || !checked_f64_len(np, 12) {
             return;
         }
         let instance = &*(*p).instance;
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn xc_mgga_kxc(
     v3tau3: *mut c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || tau.is_null() {
+        if p.is_null() || (*p).instance.is_null() || rho.is_null() || sigma.is_null() || tau.is_null() || !checked_f64_len(np, 12) {
             return;
         }
         let instance = &*(*p).instance;

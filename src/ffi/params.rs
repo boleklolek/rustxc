@@ -111,34 +111,38 @@ pub extern "C" fn xc_maximum_name_length() -> c_int {
 /// `list` must point to a valid buffer of at least `xc_number_of_functionals()` `c_int` elements.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_available_functional_numbers(list: *mut c_int) {
-    if list.is_null() {
-        return;
-    }
-    let all = &crate::catalog_generated::ALL_FUNCTIONALS;
-    let out = slice::from_raw_parts_mut(list, all.len());
-    for (dst, f) in out.iter_mut().zip(all.iter()) {
-        *dst = f.id;
-    }
+    ffi_guard((), || {
+        if list.is_null() {
+            return;
+        }
+        let all = &crate::catalog_generated::ALL_FUNCTIONALS;
+        let out = slice::from_raw_parts_mut(list, all.len());
+        for (dst, f) in out.iter_mut().zip(all.iter()) {
+            *dst = f.id;
+        }
+    });
 }
 
 /// Returns a newly allocated NUL-terminated LibXC codename (lowercase, without `XC_` prefix)
 /// for `number` (or null if unknown). Free the returned string with [`xc_free_name`].
 #[unsafe(no_mangle)]
 pub extern "C" fn xc_functional_get_name(number: c_int) -> *mut c_char {
-    match crate::catalog_generated::lookup_info_by_id(number) {
-        Some(info) => {
-            let trimmed = info
-                .codename
-                .strip_prefix("XC_")
-                .unwrap_or(info.codename)
-                .to_ascii_lowercase();
-            match std::ffi::CString::new(trimmed) {
-                Ok(cs) => cs.into_raw(),
-                Err(_) => ptr::null_mut(),
+    ffi_guard(ptr::null_mut(), || {
+        match crate::catalog_generated::lookup_info_by_id(number) {
+            Some(info) => {
+                let trimmed = info
+                    .codename
+                    .strip_prefix("XC_")
+                    .unwrap_or(info.codename)
+                    .to_ascii_lowercase();
+                match std::ffi::CString::new(trimmed) {
+                    Ok(cs) => cs.into_raw(),
+                    Err(_) => ptr::null_mut(),
+                }
             }
+            None => ptr::null_mut(),
         }
-        None => ptr::null_mut(),
-    }
+    })
 }
 
 /// Frees a string previously returned by [`xc_functional_get_name`].
@@ -147,9 +151,11 @@ pub extern "C" fn xc_functional_get_name(number: c_int) -> *mut c_char {
 /// `ptr` must be null or a pointer previously returned by `xc_functional_get_name`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_free_name(ptr: *mut c_char) {
-    if !ptr.is_null() {
-        let _ = std::ffi::CString::from_raw(ptr);
-    }
+    ffi_guard((), || {
+        if !ptr.is_null() {
+            let _ = std::ffi::CString::from_raw(ptr);
+        }
+    });
 }
 
 /// Returns the number of external parameters for the functional described by `info`.
@@ -206,7 +212,7 @@ pub unsafe extern "C" fn xc_func_info_get_ext_params_default_value(
 /// `p` must point to a valid `XcFuncType`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_set_dens_threshold(p: *mut XcFuncType, t_dens: c_double) {
-    if !p.is_null() && t_dens >= 0.0 {
+    if !p.is_null() && t_dens.is_finite() && t_dens >= 0.0 {
         (*p).dens_threshold = t_dens.max(MIN_DENSITY);
     }
 }
@@ -217,7 +223,7 @@ pub unsafe extern "C" fn xc_func_set_dens_threshold(p: *mut XcFuncType, t_dens: 
 /// `p` must point to a valid `XcFuncType`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_set_zeta_threshold(p: *mut XcFuncType, t_zeta: c_double) {
-    if !p.is_null() && t_zeta >= 0.0 {
+    if !p.is_null() && t_zeta.is_finite() && t_zeta >= 0.0 {
         (*p).zeta_threshold = t_zeta;
     }
 }
@@ -228,7 +234,7 @@ pub unsafe extern "C" fn xc_func_set_zeta_threshold(p: *mut XcFuncType, t_zeta: 
 /// `p` must point to a valid `XcFuncType`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_set_sigma_threshold(p: *mut XcFuncType, t_sigma: c_double) {
-    if !p.is_null() && t_sigma >= 0.0 {
+    if !p.is_null() && t_sigma.is_finite() && t_sigma >= 0.0 {
         (*p).sigma_threshold = t_sigma;
     }
 }
@@ -239,7 +245,7 @@ pub unsafe extern "C" fn xc_func_set_sigma_threshold(p: *mut XcFuncType, t_sigma
 /// `p` must point to a valid `XcFuncType`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xc_func_set_tau_threshold(p: *mut XcFuncType, t_tau: c_double) {
-    if !p.is_null() && t_tau >= 0.0 {
+    if !p.is_null() && t_tau.is_finite() && t_tau >= 0.0 {
         (*p).tau_threshold = t_tau;
     }
 }
@@ -432,6 +438,9 @@ pub unsafe extern "C" fn xc_func_set_ext_params(
             return;
         }
         let src = slice::from_raw_parts(ext_params, dst.len());
+        if !src.iter().all(|v| v.is_finite()) {
+            return;
+        }
         dst.copy_from_slice(src);
         rebuild_with_ext_params(p);
     });
@@ -470,7 +479,7 @@ pub unsafe extern "C" fn xc_func_set_ext_params_name(
     par: c_double,
 ) {
     ffi_guard((), || {
-        if p.is_null() || (*p).ext_params.is_null() || name.is_null() {
+        if p.is_null() || (*p).ext_params.is_null() || name.is_null() || !par.is_finite() {
             return;
         }
         let target = CStr::from_ptr(name);
