@@ -162,10 +162,20 @@ impl HjsExchange {
         let six_pi2 = 6.0 * std::f64::consts::PI.powi(2);
         let kf = (n * six_pi2).cbrt();
         let nu = Dual::constant(self.params.omega) / kf;
-        let s_raw = sigma.sqrt() / (kf * n * 2.0);
+        let s_raw = if sigma.val <= 0.0 {
+            Dual::constant(0.0)
+        } else {
+            sigma.sqrt() / (kf * n * 2.0)
+        };
         let s = if self.id == 46 {
             let d = (-20.0_f64).exp();
-            s_raw - (s_raw.expm1() * d).ln_1p()
+            if s_raw.val > 40.0 {
+                Dual::constant(20.0)
+            } else {
+                s_raw - (s_raw.expm1() * d).ln_1p()
+            }
+        } else if s_raw.val > 1e4 {
+            Dual::constant(1e4)
         } else {
             s_raw
         };
@@ -184,7 +194,12 @@ impl HjsExchange {
             den = den + spow_b * b_coeff;
             spow_b = spow_b * s;
         }
-        let fh = num / den;
+        let fh_raw = num / den;
+        let fh = if fh_raw.val <= 0.0 {
+            Dual::constant(0.0)
+        } else {
+            fh_raw
+        };
 
         let zeta = s2 * fh;
         let eta = zeta + HJS_AA;
@@ -199,12 +214,17 @@ impl HjsExchange {
             - s2 / (Dual::constant(27.0 * HJS_CC) * (s2 * 0.25 + 1.0))
             - zeta / (2.0 * HJS_CC);
 
+        let zeta_sqrt = if zeta.val <= 1e-30 {
+            Dual::constant(0.0)
+        } else {
+            zeta.sqrt()
+        };
         let fg = ff * lambda_ * (-0.4 * HJS_CC)
             - lambda_ * lambda_ * (4.0 / 15.0 * HJS_BB)
             - lambda_ * lambda_ * lambda_ * (1.2 * HJS_AA)
             - lambda_.powf(3.5)
                 * (0.8 * std::f64::consts::PI.sqrt()
-                    + (zeta - eta) / (zeta.sqrt() + eta.sqrt()) * 2.4);
+                    + (zeta - eta) / (zeta_sqrt + eta.sqrt()) * 2.4);
 
         let term1 = Dual::constant(HJS_AA)
             - one_minus_chi * (4.0 / 9.0 * HJS_BB) / lambda_
@@ -216,12 +236,15 @@ impl HjsExchange {
                 / (lambda_ * lambda_ * lambda_)
             + nu * (zeta - eta) * 2.0 / ((zeta + nu2).sqrt() + (eta + nu2).sqrt());
 
-        let term2 = zeta
-            * 2.0
-            * (((zeta - lambda_)
-                / (((zeta + nu2).sqrt() + (lambda_ + nu2).sqrt())
-                    * (lambda_plus_nu2 + nu)))
-                .ln_1p());
+        let term2 = if zeta.val <= 1e-30 {
+            Dual::constant(0.0)
+        } else {
+            zeta * 2.0
+                * (((zeta - lambda_)
+                    / (((zeta + nu2).sqrt() + (lambda_ + nu2).sqrt())
+                        * (lambda_plus_nu2 + nu)))
+                    .ln_1p())
+        };
 
         let term3 = eta
             * 2.0

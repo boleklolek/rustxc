@@ -129,7 +129,12 @@ fn fx_jk(p: DualVec<3>, q: DualVec<3>) -> DualVec<3> {
         x * x.asinh()
     };
     let b88_m1 = (BETA / X_FACTOR_C) * xs2 / (1.0 + GAMMA * BETA * x_asinh_x);
-    1.0 + b88_m1 * xs2 / (3.0 * xs2 - 2.0 * u)
+    let denom = 3.0 * xs2 - 2.0 * u;
+    if denom.val.abs() <= 1e-30 {
+        1.0 + b88_m1 / 3.0
+    } else {
+        1.0 + b88_m1 * xs2 / denom
+    }
 }
 
 

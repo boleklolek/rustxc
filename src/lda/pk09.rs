@@ -151,8 +151,18 @@ impl LdaFunctional for Pk09Correlation {
 
             let alpha_eff = |z: Dual| -> Dual {
                 let ss = f_r * eval_fs(z) * 1.28;
-                let opz = (z + 1.0).pow_dual(ss);
-                let omz = (Dual::constant(1.0) - z).pow_dual(ss);
+                let opz_b = z + 1.0;
+                let omz_b = Dual::constant(1.0) - z;
+                let opz = if opz_b.val <= 1e-30 {
+                    Dual::constant(0.0)
+                } else {
+                    opz_b.pow_dual(ss)
+                };
+                let omz = if omz_b.val <= 1e-30 {
+                    Dual::constant(0.0)
+                } else {
+                    omz_b.pow_dual(ss)
+                };
                 alpha_n * (Dual::constant(2.0) / (opz + omz))
             };
 
@@ -170,11 +180,25 @@ impl LdaFunctional for Pk09Correlation {
             let k_ud = clamp_k(beta_eff * (kf_u * kf_d * 2.0) / (kf_u + kf_d));
 
             let omz2 = Dual::constant(1.0) - zeta * zeta;
-            let ec_opp = omz2 * eval_q_total(k_ud) * 0.25;
-            let ec_par = opz_pow_dual(zeta, 2.0) * eval_q_total(k_uu) * 0.125
-                + opz_pow_dual(-zeta, 2.0) * eval_q_total(k_dd) * 0.125;
+            let ec_opp = if omz2.val <= 1e-30 {
+                Dual::constant(0.0)
+            } else {
+                omz2 * eval_q_total(k_ud) * 0.25
+            };
+            let opz2 = opz_pow_dual(zeta, 2.0);
+            let omz_p2 = opz_pow_dual(-zeta, 2.0);
+            let ec_par_u = if opz2.val <= 1e-30 {
+                Dual::constant(0.0)
+            } else {
+                opz2 * eval_q_total(k_uu) * 0.125
+            };
+            let ec_par_d = if omz_p2.val <= 1e-30 {
+                Dual::constant(0.0)
+            } else {
+                omz_p2 * eval_q_total(k_dd) * 0.125
+            };
 
-            rtot * (ec_opp + ec_par)
+            rtot * (ec_opp + ec_par_u + ec_par_d)
         });
     }
 }
